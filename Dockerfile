@@ -1,4 +1,4 @@
-# Stage 1: Build Vite frontend (glibc Linux, avoids Windows lockfile optional-dep mismatches)
+# Stage 1: Build Vite frontend (bundles React/Three/Supabase into static /app/dist)
 FROM node:24-bookworm-slim AS builder
 WORKDIR /app
 
@@ -13,7 +13,14 @@ RUN npm install --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-# Stage 2: Production Node.js + WebSocket + Persistent Disk Server (Coolify)
+# Stage 2: Install ONLY runtime server dependencies (express + ws)
+FROM node:24-bookworm-slim AS prod-deps
+WORKDIR /app
+
+COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
+
+# Stage 3: Hardened minimal runtime (no npm/npx/corepack -> eliminates bundled tar/glob/minimatch CVEs)
 FROM node:24-bookworm-slim AS runner
 WORKDIR /app
 
@@ -21,10 +28,21 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV DATA_DIR=/data
 
-COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules/npm \
+            /usr/local/lib/node_modules/corepack \
+            /usr/local/bin/npm \
+            /usr/local/bin/npx \
+            /usr/local/bin/corepack \
+            /opt/yarn* \
+            /usr/local/bin/yarn \
+            /usr/local/bin/yarnpkg
 
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
+COPY package.json ./
 COPY server ./server
 
 RUN mkdir -p /data/rooms /data/uploads
