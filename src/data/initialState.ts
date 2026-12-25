@@ -1,5 +1,7 @@
 import { DEFAULT_DESIGN_REMINDERS, type RoomState } from '../types/board';
 import { generateStarterAssets, getGamePixelArtPack } from '../utils/pixelSprites';
+import { createStarterRpgMap } from '../utils/rpgTiles';
+import { createStarterBlueprint } from '../components/BlueprintArchitectView';
 
 export function createInitialRoomState(roomCode: string, authorName = 'Dev 1'): RoomState {
   const sprites = generateStarterAssets();
@@ -426,6 +428,8 @@ export function createInitialRoomState(roomCode: string, authorName = 'Dev 1'): 
         },
       ],
     },
+    rpgMaps: [createStarterRpgMap()],
+    blueprints: [createStarterBlueprint()],
     updatedAt: now,
   };
 }

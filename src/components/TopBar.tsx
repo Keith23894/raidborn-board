@@ -4,6 +4,7 @@ import {
   Bug,
   Cloud,
   CloudOff,
+  Grid,
   Image as ImageIcon,
   Layers,
   LayoutDashboard,
@@ -20,7 +21,7 @@ import type { OnlineMember } from '../types/board';
 import type { SyncMode } from '../services/syncService';
 import { PixelAvatar } from './PixelAvatar';
 
-export type AppTab = 'whiteboard' | 'map' | 'bugs' | 'gallery' | 'scene2d' | 'lab3d';
+export type AppTab = 'whiteboard' | 'map' | 'rpg' | 'bugs' | 'gallery' | 'scene2d' | 'lab3d';
 
 interface TopBarProps {
   projectTitle: string;
@@ -132,6 +133,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={() => onTabChange('map')}
         >
           <MapIcon size={14} /> MAPA / EXTENSIÓN
+        </button>
+        <button
+          className={`nav-tab ${activeTab === 'rpg' ? 'active' : ''}`}
+          onClick={() => onTabChange('rpg')}
+        >
+          <Grid size={14} /> PLANOS / RPG 3/4
         </button>
         <button
           className={`nav-tab ${activeTab === 'bugs' ? 'active' : ''}`}

@@ -17,6 +17,8 @@ import { LoginScreen } from './components/LoginScreen';
 import { TopBar, type AppTab } from './components/TopBar';
 import { WhiteboardView } from './components/WhiteboardView';
 import { MapExtensionView } from './components/MapExtensionView';
+import { RpgMapEditorView } from './components/RpgMapEditorView';
+import { BlueprintArchitectView } from './components/BlueprintArchitectView';
 import { BugsTrackerView } from './components/BugsTrackerView';
 import { GalleryView } from './components/GalleryView';
 import { SceneComposer2D } from './components/SceneComposer2D';
@@ -33,6 +35,7 @@ export const App: React.FC = () => {
   const [savingState, setSavingState] = useState<'saved' | 'saving' | 'error'>('saved');
 
   const [activeTab, setActiveTab] = useState<AppTab>('whiteboard');
+  const [rpgSubMode, setRpgSubMode] = useState<'blueprint' | 'tiles'>('blueprint');
   const [members, setMembers] = useState<OnlineMember[]>([]);
   const [crtEnabled, setCrtEnabled] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(true);
@@ -303,6 +306,60 @@ export const App: React.FC = () => {
                 }
                 onNotify={notify}
               />
+            )}
+
+            {activeTab === 'rpg' && (
+              <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 14px',
+                    background: '#111426',
+                    borderBottom: '2px solid #2c3158',
+                  }}
+                >
+                  <span className="pixel-label">MODO DE DISEÑO:</span>
+                  <button
+                    className={`pixel-btn pixel-btn-sm ${rpgSubMode === 'blueprint' ? 'pixel-btn-gold' : ''}`}
+                    onClick={() => {
+                      setRpgSubMode('blueprint');
+                      retroSfx.click();
+                    }}
+                  >
+                    📐 PLANOS / SECCIONES (BLOCKOUT)
+                  </button>
+                  <button
+                    className={`pixel-btn pixel-btn-sm ${rpgSubMode === 'tiles' ? 'pixel-btn-cyan' : ''}`}
+                    onClick={() => {
+                      setRpgSubMode('tiles');
+                      retroSfx.click();
+                    }}
+                  >
+                    🧱 BALDOSAS RPG 3/4
+                  </button>
+                </div>
+                <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+                  {rpgSubMode === 'blueprint' ? (
+                    <BlueprintArchitectView
+                      blueprints={roomState.blueprints || []}
+                      onChangeBlueprints={(blueprints) =>
+                        commitState((prev) => ({ ...prev, blueprints }))
+                      }
+                      onSaveSnapshotToGallery={handleSaveSnapshotToGallery}
+                      onNotify={notify}
+                    />
+                  ) : (
+                    <RpgMapEditorView
+                      maps={roomState.rpgMaps || []}
+                      onChangeMaps={(rpgMaps) => commitState((prev) => ({ ...prev, rpgMaps }))}
+                      onSaveSnapshotToGallery={handleSaveSnapshotToGallery}
+                      onNotify={notify}
+                    />
+                  )}
+                </div>
+              </div>
             )}
 
             {activeTab === 'bugs' && (

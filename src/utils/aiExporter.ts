@@ -185,6 +185,48 @@ export function generateAiMarkdown(state: RoomState, options: AiExportOptions): 
     });
   }
 
+  if (state.blueprints && state.blueprints.length > 0) {
+    lines.push('');
+    lines.push(`## Planos Arquitectónicos / Secciones de Nivel (${state.blueprints.length})`);
+    state.blueprints.forEach((bp) => {
+      lines.push(
+        `- **${bp.name}** [Tipo: ${bp.worldType}] (${bp.shapes.length} secciones, ${bp.callouts.length} etiquetas de llamada, ${bp.arrows.length} caminos/flechas)`
+      );
+      bp.shapes.forEach((sh) => {
+        const desc = sh.description ? ` — ${sh.description}` : '';
+        lines.push(
+          `  - [${sh.role.toUpperCase()} / ${sh.kind}] **${sh.label || 'Sección'}** (pos ${Math.round(sh.x)},${Math.round(sh.y)} | tamaño ${Math.round(sh.w)}×${Math.round(sh.h)})${desc}`
+        );
+      });
+      bp.callouts.forEach((co) => {
+        const sub = co.sublabel ? ` (${co.sublabel})` : '';
+        lines.push(`  - Etiqueta de llamada: **${co.text}**${sub}`);
+      });
+      bp.arrows.forEach((ar) => {
+        if (ar.label) lines.push(`  - Camino / Acceso: **${ar.label}**`);
+      });
+    });
+  }
+
+  if (state.rpgMaps && state.rpgMaps.length > 0) {
+    lines.push('');
+    lines.push(`## Prototipos RPG Top-Down 3/4 (${state.rpgMaps.length})`);
+    state.rpgMaps.forEach((rm) => {
+      const cellEntries = Object.entries(rm.cells);
+      const labeled = cellEntries.filter(([, cell]) => cell.label || cell.note);
+      const objectsCount = cellEntries.filter(([, cell]) => cell.object).length;
+      lines.push(
+        `- **${rm.name}** (${rm.cols}×${rm.rows} baldosas, ${objectsCount} objetos/estructuras)`
+      );
+      labeled.forEach(([coord, cell]) => {
+        const extra = cell.note ? ` — ${cell.note}` : '';
+        lines.push(
+          `  - (${coord}) **${cell.label || cell.object || cell.ground}** [suelo: ${cell.ground}${cell.object ? `, objeto: ${cell.object}` : ''}]${extra}`
+        );
+      });
+    });
+  }
+
   if (options.includeScenes && state.scenes.length > 0) {
     lines.push('');
     lines.push('## Escenarios Armados en el Simulador 2D');

@@ -198,6 +198,97 @@ export interface MapWorkspaceState {
   customMapImageUrl?: string;
 }
 
+export interface RpgMapCell {
+  ground: string;
+  object?: string;
+  label?: string;
+  note?: string;
+}
+
+export interface RpgPrototypeMap {
+  id: string;
+  name: string;
+  cols: number;
+  rows: number;
+  /** Sparse map keyed by "x,y" */
+  cells: Record<string, RpgMapCell>;
+  updatedAt: string;
+}
+
+export type BlueprintSectionRole =
+  | 'aldea'
+  | 'fortaleza'
+  | 'plaza'
+  | 'casa'
+  | 'mazmorra'
+  | 'camino'
+  | 'agua'
+  | 'peligro';
+
+export interface BlueprintShape {
+  id: string;
+  kind: 'rect' | 'rounded' | 'circle';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  role: BlueprintSectionRole;
+  label: string;
+  description: string;
+  dashed?: boolean;
+  pixelArtId?: string;
+}
+
+export interface BlueprintArrow {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  label: string;
+  color: string;
+  withArrowHead: boolean;
+}
+
+export interface BlueprintCallout {
+  id: string;
+  /** Point attached to the structure/section */
+  anchorX: number;
+  anchorY: number;
+  /** Position of the label tag */
+  labelX: number;
+  labelY: number;
+  text: string;
+  sublabel?: string;
+  color: string;
+}
+
+export interface LevelBlueprint {
+  id: string;
+  name: string;
+  worldType: string;
+  width: number;
+  height: number;
+  shapes: BlueprintShape[];
+  arrows: BlueprintArrow[];
+  callouts: BlueprintCallout[];
+  updatedAt: string;
+}
+
+export const BLUEPRINT_ROLE_META: Record<
+  BlueprintSectionRole,
+  { label: string; stroke: string; fill: string }
+> = {
+  aldea: { label: 'Aldea / Zona', stroke: '#7bf1a8', fill: 'rgba(123,241,168,0.12)' },
+  fortaleza: { label: 'Fortaleza / Muro', stroke: '#b388ff', fill: 'rgba(179,136,255,0.14)' },
+  plaza: { label: 'Plaza / Arena', stroke: '#00f5d4', fill: 'rgba(0,245,212,0.12)' },
+  casa: { label: 'Casa / Edificio', stroke: '#ffd166', fill: 'rgba(255,209,102,0.14)' },
+  mazmorra: { label: 'Cueva / Mazmorra', stroke: '#94a3b8', fill: 'rgba(148,163,184,0.14)' },
+  camino: { label: 'Camino / Acceso', stroke: '#7dd3fc', fill: 'rgba(125,211,252,0.12)' },
+  agua: { label: 'Agua / Laguna', stroke: '#38bdf8', fill: 'rgba(56,189,248,0.18)' },
+  peligro: { label: 'Jefe / Peligro', stroke: '#ff4757', fill: 'rgba(255,71,87,0.16)' },
+};
+
 export interface RoomState {
   roomCode: string;
   projectTitle: string;
@@ -208,6 +299,8 @@ export interface RoomState {
   scenes: GameScene[];
   modelingRequests: ModelingRequest[];
   mapWorkspace?: MapWorkspaceState;
+  rpgMaps?: RpgPrototypeMap[];
+  blueprints?: LevelBlueprint[];
   updatedAt: string;
 }
 
