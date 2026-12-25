@@ -98,6 +98,15 @@ export function generateAiMarkdown(state: RoomState, options: AiExportOptions): 
             .split('\n')
             .forEach((p) => lines.push(`  - Descripción: ${p}`));
         }
+        if (c.details?.enemyTier) {
+          lines.push(`  - Rango de enemigo: ${c.details.enemyTier}`);
+        }
+        if (c.details?.enemyMoves) {
+          lines.push(`  - Ataques / Fases / Telegraphs: ${c.details.enemyMoves}`);
+        }
+        if (c.details?.progressionUnlock) {
+          lines.push(`  - Progresión / Qué desbloquea: ${c.details.progressionUnlock}`);
+        }
         if (c.details?.whatMakesItGreat) {
           lines.push(`  - Qué lo haría quedar bien / Mejora: ${c.details.whatMakesItGreat}`);
         }
@@ -157,6 +166,23 @@ export function generateAiMarkdown(state: RoomState, options: AiExportOptions): 
         lines.push(`- **${fromTxt}** → **${toTxt}**${lbl}`);
       });
     }
+  }
+
+  if (state.mapWorkspace && state.mapWorkspace.extensions.length > 0) {
+    lines.push('');
+    lines.push(`## Extensiones y Sugerencias sobre el Mapa de Raidborn (${state.mapWorkspace.extensions.length})`);
+    state.mapWorkspace.extensions.forEach((ext) => {
+      const sizeStr =
+        ext.shape === 'zone' && ext.widthM && ext.heightM
+          ? ` | área ${ext.widthM}m×${ext.heightM}m`
+          : '';
+      lines.push(
+        `- **[${ext.mapKey} · ${ext.kind.toUpperCase()}] ${ext.title}** (pos: X=${Math.round(ext.xM)}m, Y=${Math.round(ext.yM)}m${sizeStr}, por ${ext.authorName})`
+      );
+      if (ext.suggestion.trim()) {
+        lines.push(`  - Sugerencia: ${ext.suggestion.trim()}`);
+      }
+    });
   }
 
   if (options.includeScenes && state.scenes.length > 0) {

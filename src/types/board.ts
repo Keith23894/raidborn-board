@@ -1,8 +1,9 @@
 export type IdeaCategory =
+  | 'mecanica'
   | 'escenario'
   | 'historia'
   | 'personaje'
-  | 'mecanica'
+  | 'enemigo'
   | 'bug'
   | 'error_diseno';
 
@@ -34,8 +35,14 @@ export interface CardComment {
 }
 
 export interface IdeaCardDetails {
-  /** Escenario: ¿Qué lo haría quedar bien / sensaciones / conexiones del mundo? */
+  /** Escenario / Mecánica: ¿Qué lo haría quedar bien / sentirse mejor al jugar? */
   whatMakesItGreat?: string;
+  /** Mecánicas y Progresión: ¿Qué desbloquea, craftea o cómo progresa el jugador? */
+  progressionUnlock?: string;
+  /** Enemigos / Subjefes / Jefes: rango */
+  enemyTier?: 'Enemigo' | 'Subjefe' | 'Jefe';
+  /** Enemigos / Subjefes / Jefes: ataques, fases o telegraphs */
+  enemyMoves?: string;
   /** Personaje / NPC: ¿Por qué está ahí? */
   npcWhyHere?: string;
   /** Personaje / NPC: ¿Qué hace / rol en el juego? */
@@ -63,7 +70,6 @@ export interface IdeaCard {
   authorAvatar: AvatarId;
   authorColor: string;
   sketchDataUrl?: string;
-  /** Imagen o captura adjunta directa (o de galería) */
   imageUrl?: string;
   assetId?: string;
   details?: IdeaCardDetails;
@@ -148,6 +154,50 @@ export interface ModelingRequest {
   createdAt: string;
 }
 
+export type MapExtensionKind =
+  | 'zona'
+  | 'recurso'
+  | 'personaje'
+  | 'jefe'
+  | 'camino'
+  | 'estructura';
+
+export interface MapExtensionItem {
+  id: string;
+  mapKey: string;
+  kind: MapExtensionKind;
+  shape: 'pin' | 'zone';
+  title: string;
+  suggestion: string;
+  /** Coordenadas en metros sobre el mapa expandido (0,0 = centro del mapa original) */
+  xM: number;
+  yM: number;
+  /** Tamaño en metros si es un área de extensión ('zone') */
+  widthM?: number;
+  heightM?: number;
+  color: string;
+  /** ID opcional del pack pixel-art para mostrar el ícono en el mapa */
+  pixelArtId?: string;
+  /** Imagen propia subida directamente a esta extensión/pin */
+  customImageUrl?: string;
+  authorName: string;
+  createdAt: string;
+}
+
+export interface MapExtensionPadding {
+  northM: number;
+  southM: number;
+  eastM: number;
+  westM: number;
+}
+
+export interface MapWorkspaceState {
+  selectedMapKey: string;
+  paddingByMap: Record<string, MapExtensionPadding>;
+  extensions: MapExtensionItem[];
+  customMapImageUrl?: string;
+}
+
 export interface RoomState {
   roomCode: string;
   projectTitle: string;
@@ -157,6 +207,7 @@ export interface RoomState {
   assets: AssetItem[];
   scenes: GameScene[];
   modelingRequests: ModelingRequest[];
+  mapWorkspace?: MapWorkspaceState;
   updatedAt: string;
 }
 
@@ -181,19 +232,26 @@ export const DEFAULT_DESIGN_REMINDERS: string[] = [
   '¿Se vería bien visualmente en cámara 2.5D?',
   '¿Se sentiría mejor y más divertido al jugar?',
   '¿Por qué existe este lugar o personaje en el mundo?',
-  '¿Conecta bien con alguna fase, historia o jefe?',
+  '¿Conecta bien con alguna fase, progresión o jefe?',
 ];
 
 export const CATEGORY_META: Record<
   IdeaCategory,
   { label: string; color: string; bg: string; badge: string; hint: string }
 > = {
+  mecanica: {
+    label: 'MECÁNICAS Y PROGRESIÓN',
+    color: '#00f5d4',
+    bg: '#102b30',
+    badge: '⚙',
+    hint: 'Sistemas de juego, minería/crafteo, desbloqueos, progresión por fases, habilidades o loot.',
+  },
   escenario: {
     label: 'ESCENARIO',
     color: '#7bf1a8',
     bg: '#122b20',
     badge: '🗺',
-    hint: 'Biomas, caminos ocultos, aldeas, fortalezas, mundo abierto o zonas tras vencer un jefe.',
+    hint: 'Biomas, caminos ocultos, cuevas, aldeas, fortalezas, mundo abierto o extensiones.',
   },
   historia: {
     label: 'HISTORIA / LORE',
@@ -207,14 +265,14 @@ export const CATEGORY_META: Record<
     color: '#ff5d8f',
     bg: '#321424',
     badge: '🧙',
-    hint: 'Por qué está ahí, qué hace en el juego, su rol y su historia a fondo.',
+    hint: 'Por qué está ahí, qué hace en el juego, su rol y su historia a fondo (incluso si aún no tiene forma).',
   },
-  mecanica: {
-    label: 'JEFE / MECÁNICA',
-    color: '#00f5d4',
-    bg: '#102b30',
-    badge: '⚔',
-    hint: 'Fases de raid, habilidades, telegraphs, combos, clases o loot/boons.',
+  enemigo: {
+    label: 'ENEMIGOS / SUBJEFES / JEFES',
+    color: '#e879f9',
+    bg: '#2b1338',
+    badge: '💀',
+    hint: 'Enemigos comunes, subjefes o jefes de raid: ataques, fases, debilidades y recompensa al vencerlos.',
   },
   bug: {
     label: 'BUG / REPORTE',
@@ -244,4 +302,16 @@ export const LAYER_META: Record<SceneLayerName, { label: string; order: number }
   objects: { label: 'Objetos', order: 3 },
   characters: { label: 'Personajes', order: 4 },
   ui: { label: 'UI / HUD', order: 5 },
+};
+
+export const MAP_EXT_KIND_META: Record<
+  MapExtensionKind,
+  { label: string; color: string; badge: string }
+> = {
+  zona: { label: 'Extensión / Bioma', color: '#7bf1a8', badge: '🗺' },
+  recurso: { label: 'Recursos / Mina', color: '#ffd166', badge: '⛏' },
+  personaje: { label: 'NPC / Personaje ???', color: '#ff5d8f', badge: '?' },
+  jefe: { label: 'Jefe / Encuentro', color: '#ff4757', badge: '💀' },
+  camino: { label: 'Camino / Conexión', color: '#00f5d4', badge: '➔' },
+  estructura: { label: 'Aldea / Fortaleza', color: '#b388ff', badge: '🏰' },
 };

@@ -8,6 +8,7 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
+  Map as MapIcon,
   Monitor,
   Server,
   Settings,
@@ -19,7 +20,7 @@ import type { OnlineMember } from '../types/board';
 import type { SyncMode } from '../services/syncService';
 import { PixelAvatar } from './PixelAvatar';
 
-export type AppTab = 'whiteboard' | 'bugs' | 'gallery' | 'scene2d' | 'lab3d';
+export type AppTab = 'whiteboard' | 'map' | 'bugs' | 'gallery' | 'scene2d' | 'lab3d';
 
 interface TopBarProps {
   projectTitle: string;
@@ -125,6 +126,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={() => onTabChange('whiteboard')}
         >
           <LayoutDashboard size={14} /> PIZARRÓN
+        </button>
+        <button
+          className={`nav-tab ${activeTab === 'map' ? 'active' : ''}`}
+          onClick={() => onTabChange('map')}
+        >
+          <MapIcon size={14} /> MAPA / EXTENSIÓN
         </button>
         <button
           className={`nav-tab ${activeTab === 'bugs' ? 'active' : ''}`}

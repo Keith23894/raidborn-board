@@ -1,0 +1,479 @@
+﻿[
+    {
+        "adventureId":  "encargo_del_cazador",
+        "actNumber":  1,
+        "mapId":  "main",
+        "name":  "Claro del Bosque",
+        "bounds":  {
+                       "minX":  -26,
+                       "maxX":  26,
+                       "minY":  -44,
+                       "maxY":  44,
+                       "widthM":  52,
+                       "heightM":  88
+                   },
+        "bossPos":  {
+                        "x":  0,
+                        "y":  -21
+                    },
+        "playerSpawns":  [
+                             {
+                                 "x":  0,
+                                 "y":  35
+                             }
+                         ],
+        "zones":  [
+                      {
+                          "kind":  "rect",
+                          "id":  "sector_1",
+                          "label":  "Tramo 1",
+                          "minX":  -7,
+                          "maxX":  7,
+                          "minY":  2,
+                          "maxY":  38,
+                          "stages":  [
+                                         1
+                                     ]
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "boss_chamber",
+                          "label":  "Claro del Combate",
+                          "minX":  -16,
+                          "maxX":  16,
+                          "minY":  -28,
+                          "maxY":  8,
+                          "stages":  [
+                                         2
+                                     ]
+                      }
+                  ]
+    },
+    {
+        "adventureId":  "umbral_primigenio",
+        "actNumber":  1,
+        "mapId":  "main",
+        "name":  "El Bosque y la Cueva",
+        "bounds":  {
+                       "minX":  -29,
+                       "maxX":  29,
+                       "minY":  -54,
+                       "maxY":  54,
+                       "widthM":  58,
+                       "heightM":  108
+                   },
+        "bossPos":  {
+                        "x":  0,
+                        "y":  -28
+                    },
+        "playerSpawns":  [
+                             {
+                                 "x":  0,
+                                 "y":  45
+                             },
+                             {
+                                 "x":  -3,
+                                 "y":  47
+                             },
+                             {
+                                 "x":  3,
+                                 "y":  47
+                             }
+                         ],
+        "zones":  [
+                      {
+                          "kind":  "rect",
+                          "id":  "sector_1",
+                          "label":  "Tramo 1",
+                          "minX":  -8,
+                          "maxX":  8,
+                          "minY":  16.5,
+                          "maxY":  48,
+                          "stages":  [
+                                         1
+                                     ]
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "sector_2",
+                          "label":  "Tramo 2",
+                          "minX":  -11,
+                          "maxX":  11,
+                          "minY":  -9.5,
+                          "maxY":  22.5,
+                          "stages":  [
+                                         2
+                                     ]
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "boss_chamber",
+                          "label":  "Boca de la Cueva",
+                          "minX":  -19,
+                          "maxX":  19,
+                          "minY":  -35,
+                          "maxY":  -3.5,
+                          "stages":  [
+                                         3
+                                     ]
+                      }
+                  ]
+    },
+    {
+        "adventureId":  "umbral_primigenio",
+        "actNumber":  2,
+        "mapId":  "main",
+        "name":  "Cámara de la Puerta Ancestral",
+        "bounds":  {
+                       "minX":  -28,
+                       "maxX":  28,
+                       "minY":  -42,
+                       "maxY":  42,
+                       "widthM":  56,
+                       "heightM":  84
+                   },
+        "bossPos":  {
+                        "x":  0,
+                        "y":  -10
+                    },
+        "playerSpawns":  [
+                             {
+                                 "x":  0,
+                                 "y":  33
+                             },
+                             {
+                                 "x":  -3,
+                                 "y":  35
+                             },
+                             {
+                                 "x":  3,
+                                 "y":  35
+                             }
+                         ],
+        "zones":  [
+                      {
+                          "kind":  "rect",
+                          "id":  "cave_entry",
+                          "label":  "Umbral de la Caverna",
+                          "minX":  -8,
+                          "maxX":  8,
+                          "minY":  -6,
+                          "maxY":  33,
+                          "stages":  [
+                                         1
+                                     ]
+                      },
+                      {
+                          "kind":  "circle",
+                          "id":  "ancestral_chamber",
+                          "label":  "Cámara Ancestral",
+                          "cx":  0,
+                          "cy":  -6,
+                          "radius":  18,
+                          "stages":  [
+                                         1,
+                                         2
+                                     ]
+                      }
+                  ]
+    },
+    {
+        "adventureId":  "tesoro_kael_vorn",
+        "actNumber":  1,
+        "mapId":  "main",
+        "name":  "Calzada de Kael-Vorn",
+        "bounds":  {
+                       "minX":  -32,
+                       "maxX":  32,
+                       "minY":  -112,
+                       "maxY":  112,
+                       "widthM":  64,
+                       "heightM":  224
+                   },
+        "bossPos":  {
+                        "x":  0,
+                        "y":  -86
+                    },
+        "playerSpawns":  [
+                             {
+                                 "x":  0,
+                                 "y":  97.5
+                             },
+                             {
+                                 "x":  -3.2,
+                                 "y":  99.5
+                             },
+                             {
+                                 "x":  2.8,
+                                 "y":  99
+                             },
+                             {
+                                 "x":  4.8,
+                                 "y":  101
+                             },
+                             {
+                                 "x":  -2,
+                                 "y":  101.2
+                             }
+                         ],
+        "zones":  [
+                      {
+                          "kind":  "rect",
+                          "id":  "trail_south",
+                          "minX":  -10,
+                          "maxX":  10,
+                          "minY":  66,
+                          "maxY":  108
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "crossroads_hub",
+                          "minX":  -26,
+                          "maxX":  26,
+                          "minY":  52,
+                          "maxY":  70
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "fork_west",
+                          "minX":  -26,
+                          "maxX":  -10,
+                          "minY":  10,
+                          "maxY":  60
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "fork_east",
+                          "minX":  10,
+                          "maxX":  26,
+                          "minY":  10,
+                          "maxY":  60
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "bridge_south_apron",
+                          "minX":  -24,
+                          "maxX":  24,
+                          "minY":  4,
+                          "maxY":  17
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "bridge_span_south",
+                          "minX":  -9.5,
+                          "maxX":  9.5,
+                          "minY":  -36,
+                          "maxY":  8
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "bridge_span_north",
+                          "minX":  -10.5,
+                          "maxX":  10.5,
+                          "minY":  -62,
+                          "maxY":  -26
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "bridge_north_cap",
+                          "minX":  -10.5,
+                          "maxX":  10.5,
+                          "minY":  -62,
+                          "maxY":  -42
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "cave_threshold_plaza",
+                          "minX":  -18,
+                          "maxX":  18,
+                          "minY":  -106,
+                          "maxY":  -56
+                      }
+                  ]
+    },
+    {
+        "adventureId":  "tesoro_kael_vorn",
+        "actNumber":  2,
+        "mapId":  "main",
+        "name":  "Bóveda de Kael-Vorn",
+        "bounds":  {
+                       "minX":  -30,
+                       "maxX":  30,
+                       "minY":  -8,
+                       "maxY":  152,
+                       "widthM":  60,
+                       "heightM":  160
+                   },
+        "bossPos":  {
+                        "x":  0,
+                        "y":  18
+                    },
+        "playerSpawns":  [
+                             {
+                                 "x":  0,
+                                 "y":  138.5
+                             },
+                             {
+                                 "x":  -3.2,
+                                 "y":  140.5
+                             },
+                             {
+                                 "x":  2.8,
+                                 "y":  140
+                             },
+                             {
+                                 "x":  4.8,
+                                 "y":  142
+                             },
+                             {
+                                 "x":  -2,
+                                 "y":  142.2
+                             }
+                         ],
+        "zones":  [
+                      {
+                          "kind":  "rect",
+                          "id":  "vault_entry",
+                          "stages":  [
+                                         1,
+                                         2
+                                     ],
+                          "minX":  -14,
+                          "maxX":  14,
+                          "minY":  102,
+                          "maxY":  150
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "vault_gallery",
+                          "stages":  [
+                                         2
+                                     ],
+                          "minX":  -20,
+                          "maxX":  20,
+                          "minY":  42,
+                          "maxY":  104
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "vault_boss_chamber",
+                          "stages":  [
+                                         3
+                                     ],
+                          "minX":  -22,
+                          "maxX":  22,
+                          "minY":  -4,
+                          "maxY":  44
+                      },
+                      {
+                          "kind":  "rect",
+                          "id":  "vault_boss_antechamber",
+                          "stages":  [
+                                         3
+                                     ],
+                          "minX":  -20,
+                          "maxX":  20,
+                          "minY":  44,
+                          "maxY":  58
+                      }
+                  ]
+    },
+    {
+        "adventureId":  "tesoro_kael_vorn",
+        "actNumber":  3,
+        "mapId":  "main",
+        "name":  "Cámara del Guardián",
+        "bounds":  {
+                       "minX":  -32,
+                       "maxX":  32,
+                       "minY":  -32,
+                       "maxY":  32,
+                       "widthM":  64,
+                       "heightM":  64
+                   },
+        "bossPos":  {
+                        "x":  0,
+                        "y":  0
+                    },
+        "playerSpawns":  [
+                             {
+                                 "x":  0,
+                                 "y":  15.5
+                             },
+                             {
+                                 "x":  -3.5,
+                                 "y":  18.5
+                             },
+                             {
+                                 "x":  2,
+                                 "y":  16.5
+                             },
+                             {
+                                 "x":  4.5,
+                                 "y":  19
+                             },
+                             {
+                                 "x":  -1.5,
+                                 "y":  19.2
+                             }
+                         ],
+        "zones":  [
+                      {
+                          "kind":  "circle",
+                          "id":  "arena",
+                          "cx":  0,
+                          "cy":  0,
+                          "radius":  24
+                      }
+                  ]
+    },
+    {
+        "adventureId":  "tesoro_kael_vorn",
+        "actNumber":  4,
+        "mapId":  "main",
+        "name":  "Núcleo del Coloso",
+        "bounds":  {
+                       "minX":  -32,
+                       "maxX":  32,
+                       "minY":  -32,
+                       "maxY":  32,
+                       "widthM":  64,
+                       "heightM":  64
+                   },
+        "bossPos":  {
+                        "x":  0,
+                        "y":  0
+                    },
+        "playerSpawns":  [
+                             {
+                                 "x":  0,
+                                 "y":  15.5
+                             },
+                             {
+                                 "x":  -3.5,
+                                 "y":  18.5
+                             },
+                             {
+                                 "x":  2,
+                                 "y":  16.5
+                             },
+                             {
+                                 "x":  4.5,
+                                 "y":  19
+                             },
+                             {
+                                 "x":  -1.5,
+                                 "y":  19.2
+                             }
+                         ],
+        "zones":  [
+                      {
+                          "kind":  "circle",
+                          "id":  "arena",
+                          "cx":  0,
+                          "cy":  0,
+                          "radius":  24
+                      }
+                  ]
+    }
+]

@@ -7,6 +7,7 @@ import {
   Compass,
   Edit3,
   GitBranch,
+  Hand,
   Image as ImageIcon,
   Link2,
   MessageSquare,
@@ -14,6 +15,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  PlusCircle,
   RotateCcw,
   Search,
   Send,
@@ -38,6 +40,7 @@ import {
 import { uploadAssetFile, type SyncMode } from '../services/syncService';
 import { PixelAvatar } from './PixelAvatar';
 import { PixelSketchModal } from './PixelSketchModal';
+import { SpritePicker } from './SpritePicker';
 import { retroSfx } from '../utils/retroSfx';
 
 interface WhiteboardViewProps {
@@ -87,6 +90,7 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   } | null>(null);
 
   const [showLeftDock, setShowLeftDock] = useState(true);
+  const [boardTool, setBoardTool] = useState<'move' | 'add' | 'delete'>('move');
   const [showReminderFloating, setShowReminderFloating] = useState(true);
   const [newReminderDraft, setNewReminderDraft] = useState('');
 
@@ -95,6 +99,9 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
   const [newTitle, setNewTitle] = useState('');
   const [newBody, setNewBody] = useState('');
   const [newWhatGreat, setNewWhatGreat] = useState('');
+  const [newProgressionUnlock, setNewProgressionUnlock] = useState('');
+  const [newEnemyTier, setNewEnemyTier] = useState<'Enemigo' | 'Subjefe' | 'Jefe'>('Subjefe');
+  const [newEnemyMoves, setNewEnemyMoves] = useState('');
   const [newNpcWhy, setNewNpcWhy] = useState('');
   const [newNpcRole, setNewNpcRole] = useState('');
   const [newDeepLore, setNewDeepLore] = useState('');
@@ -194,6 +201,9 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
       assetId: newAssetId || undefined,
       details: {
         whatMakesItGreat: newWhatGreat.trim() || undefined,
+        progressionUnlock: newProgressionUnlock.trim() || undefined,
+        enemyTier: newCat === 'enemigo' ? newEnemyTier : undefined,
+        enemyMoves: newCat === 'enemigo' && newEnemyMoves.trim() ? newEnemyMoves.trim() : undefined,
         npcWhyHere: newNpcWhy.trim() || undefined,
         npcRoleAction: newNpcRole.trim() || undefined,
         deepLore: newDeepLore.trim() || undefined,
@@ -235,6 +245,8 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
     setNewTitle('');
     setNewBody('');
     setNewWhatGreat('');
+    setNewProgressionUnlock('');
+    setNewEnemyMoves('');
     setNewNpcWhy('');
     setNewNpcRole('');
     setNewDeepLore('');
@@ -255,13 +267,17 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
           ? `Historia de: ${parent.title}`
           : childCat === 'personaje'
             ? `NPC en: ${parent.title}`
-            : `Zona conectada a: ${parent.title}`,
+            : childCat === 'enemigo'
+              ? `Jefe / Enemigo en: ${parent.title}`
+              : `Zona conectada a: ${parent.title}`,
       body:
         childCat === 'historia'
           ? '¿Por qué existe este lugar? ¿Qué ocurrió aquí antes?'
           : childCat === 'personaje'
             ? 'Describe al personaje, por qué está aquí y qué hace en el juego.'
-            : 'Describe cómo se conecta este nuevo escenario y qué lo haría quedar bien.',
+            : childCat === 'enemigo'
+              ? 'Describe ataques, fases, debilidad y qué suelta o desbloquea al derrotarlo.'
+              : 'Describe cómo se conecta este nuevo escenario y qué lo haría quedar bien.',
       category: childCat,
       status: 'idea',
       x: parent.x + parent.width + 90,
@@ -312,6 +328,10 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
 
   const handleCardPointerDown = (e: React.MouseEvent, card: IdeaCard) => {
     e.stopPropagation();
+    if (boardTool === 'delete') {
+      deleteCard(card.id);
+      return;
+    }
     if (connectingFromId) {
       if (connectingFromId !== card.id) {
         const exists = connections.some(
@@ -358,6 +378,39 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
     if (e.button !== 0) return;
     if (connectingFromId) {
       setConnectingFromId(null);
+      return;
+    }
+    if (boardTool === 'add' && stageRef.current) {
+      const rect = stageRef.current.getBoundingClientRect();
+      const x = Math.round(((e.clientX - rect.left - pan.x) / zoom) / 8) * 8;
+      const y = Math.round(((e.clientY - rect.top - pan.y) / zoom) / 8) * 8;
+      const now = new Date().toISOString();
+      const quick: IdeaCard = {
+        id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        title: newTitle.trim() || `Nueva tarjeta (${CATEGORY_META[newCat].label})`,
+        body: newBody.trim() || 'Haz doble clic para editar esta tarjeta...',
+        category: newCat,
+        status: 'idea',
+        x,
+        y,
+        width: 300,
+        authorName: profile.name,
+        authorAvatar: profile.avatarId,
+        authorColor: profile.color,
+        imageUrl: newImageUrl || undefined,
+        assetId: newAssetId || undefined,
+        details: {
+          enemyTier: newCat === 'enemigo' ? newEnemyTier : undefined,
+        },
+        votes: [],
+        comments: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      onChangeCards([...cards, quick]);
+      setSelectedCardId(quick.id);
+      setEditingCardId(quick.id);
+      retroSfx.add();
       return;
     }
     setSelectedCardId(null);
@@ -510,13 +563,50 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
           zIndex: 20,
         }}
       >
+        <div
+          className="pixel-panel-dark"
+          style={{ display: 'flex', gap: 4, padding: 3, alignItems: 'center' }}
+        >
+          <button
+            className={`pixel-btn pixel-btn-sm ${boardTool === 'move' ? 'pixel-btn-cyan' : ''}`}
+            onClick={() => {
+              setBoardTool('move');
+              retroSfx.click();
+            }}
+            title="Modo Mover: arrastra el pizarrón y las tarjetas"
+          >
+            <Hand size={13} /> MOVER
+          </button>
+          <button
+            className={`pixel-btn pixel-btn-sm ${boardTool === 'add' ? 'pixel-btn-green' : ''}`}
+            onClick={() => {
+              setBoardTool('add');
+              setShowLeftDock(true);
+              retroSfx.click();
+            }}
+            title="Modo Agregar: haz clic en cualquier espacio del pizarrón para soltar una tarjeta nueva"
+          >
+            <PlusCircle size={13} /> AGREGAR
+          </button>
+          <button
+            className={`pixel-btn pixel-btn-sm ${boardTool === 'delete' ? 'pixel-btn-danger' : ''}`}
+            onClick={() => {
+              setBoardTool('delete');
+              retroSfx.click();
+            }}
+            title="Modo Borrar: haz clic en la cabecera de una tarjeta para borrarla"
+          >
+            <Trash2 size={13} /> BORRAR
+          </button>
+        </div>
+
         <button
           className={`pixel-btn pixel-btn-sm ${showLeftDock ? 'pixel-btn-cyan' : ''}`}
           onClick={() => setShowLeftDock((v) => !v)}
-          title="Mostrar/ocultar panel Add Card y Recordatorio"
+          title="Mostrar/ocultar panel Add Card"
         >
           {showLeftDock ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
-          ADD CARD
+          PANEL
         </button>
 
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -743,6 +833,55 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
               </div>
 
               {/* Dynamic deep fields per category */}
+              {newCat === 'enemigo' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
+                    {(['Enemigo', 'Subjefe', 'Jefe'] as const).map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        className={`pixel-btn pixel-btn-sm ${
+                          newEnemyTier === tier ? 'pixel-btn-purple' : ''
+                        }`}
+                        style={{ padding: '3px 4px', fontSize: 10 }}
+                        onClick={() => setNewEnemyTier(tier)}
+                      >
+                        {tier}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    className="pixel-input"
+                    style={{ padding: '5px 8px', fontSize: 11 }}
+                    value={newEnemyMoves}
+                    onChange={(e) => setNewEnemyMoves(e.target.value)}
+                    placeholder="Ataques / Fases / Telegraphs..."
+                  />
+                  <input
+                    className="pixel-input"
+                    style={{ padding: '5px 8px', fontSize: 11 }}
+                    value={newProgressionUnlock}
+                    onChange={(e) => setNewProgressionUnlock(e.target.value)}
+                    placeholder="¿Qué suelta o desbloquea al derrotarlo?"
+                  />
+                </div>
+              )}
+
+              {newCat === 'mecanica' && (
+                <div>
+                  <label className="pixel-label" style={{ display: 'block', marginBottom: 3 }}>
+                    PROGRESIÓN / ¿QUÉ DESBLOQUEA?
+                  </label>
+                  <input
+                    className="pixel-input"
+                    style={{ padding: '5px 8px', fontSize: 11 }}
+                    value={newProgressionUnlock}
+                    onChange={(e) => setNewProgressionUnlock(e.target.value)}
+                    placeholder="Ej: Con carbón + mineral bruto de cristal se forja llave de Fase 2..."
+                  />
+                </div>
+              )}
+
               {(newCat === 'escenario' || newCat === 'mecanica' || newCat === 'error_diseno') && (
                 <div>
                   <label className="pixel-label" style={{ display: 'block', marginBottom: 3 }}>
@@ -803,9 +942,19 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
                 </div>
               )}
 
-              {/* Image / Screenshot upload directly in Add Card */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <label className="pixel-label">IMAGEN / CAPTURA (OPCIONAL)</label>
+              {/* 50-Sprite Visual Picker + Image / Screenshot upload */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <SpritePicker
+                  selectedUrl={newImageUrl}
+                  onSelect={(item) => {
+                    setNewImageUrl(item ? item.url : '');
+                    if (item) setNewAssetId('');
+                    retroSfx.click();
+                  }}
+                  compact
+                />
+
+                <label className="pixel-label">O SUBIR IMAGEN / CAPTURA</label>
                 <div style={{ display: 'flex', gap: 5 }}>
                   <input
                     ref={creatorFileRef}
@@ -838,7 +987,10 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
                     className="pixel-select"
                     style={{ flex: 1, padding: '4px 6px', fontSize: 11 }}
                     value={newAssetId}
-                    onChange={(e) => setNewAssetId(e.target.value)}
+                    onChange={(e) => {
+                      setNewAssetId(e.target.value);
+                      if (e.target.value) setNewImageUrl('');
+                    }}
                   >
                     <option value="">O de Galería...</option>
                     {assets
@@ -855,7 +1007,8 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
                     <img
                       src={newImageUrl}
                       alt="Preview"
-                      style={{ maxWidth: '100%', maxHeight: 80, objectFit: 'contain', display: 'block', margin: '4px auto' }}
+                      className="pixel-img"
+                      style={{ maxWidth: '100%', maxHeight: 86, objectFit: 'contain', display: 'block', margin: '4px auto' }}
                     />
                     <button
                       type="button"
@@ -1249,6 +1402,48 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
                               placeholder="Historia del personaje..."
                             />
                           </>
+                        ) : card.category === 'enemigo' ? (
+                          <>
+                            <select
+                              className="pixel-select"
+                              style={{ fontSize: 11, padding: '4px 6px' }}
+                              value={card.details?.enemyTier || 'Subjefe'}
+                              onChange={(e) =>
+                                updateCard(card.id, {
+                                  details: {
+                                    ...card.details,
+                                    enemyTier: e.target.value as 'Enemigo' | 'Subjefe' | 'Jefe',
+                                  },
+                                })
+                              }
+                            >
+                              <option value="Enemigo">Rango: Enemigo</option>
+                              <option value="Subjefe">Rango: Subjefe</option>
+                              <option value="Jefe">Rango: Jefe</option>
+                            </select>
+                            <input
+                              className="pixel-input"
+                              style={{ fontSize: 11, padding: '5px 7px' }}
+                              value={card.details?.enemyMoves || ''}
+                              onChange={(e) =>
+                                updateCard(card.id, {
+                                  details: { ...card.details, enemyMoves: e.target.value },
+                                })
+                              }
+                              placeholder="Ataques / Fases / Telegraphs..."
+                            />
+                            <input
+                              className="pixel-input"
+                              style={{ fontSize: 11, padding: '5px 7px' }}
+                              value={card.details?.progressionUnlock || ''}
+                              onChange={(e) =>
+                                updateCard(card.id, {
+                                  details: { ...card.details, progressionUnlock: e.target.value },
+                                })
+                              }
+                              placeholder="Botín / Qué desbloquea al derrotarlo..."
+                            />
+                          </>
                         ) : (
                           <>
                             <input
@@ -1326,6 +1521,18 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
                           </select>
                         </div>
 
+                        <SpritePicker
+                          selectedUrl={card.imageUrl}
+                          onSelect={(item) => {
+                            updateCard(card.id, {
+                              imageUrl: item ? item.url : undefined,
+                              assetId: undefined,
+                            });
+                            retroSfx.click();
+                          }}
+                          compact
+                        />
+
                         <label className="pixel-btn pixel-btn-sm" style={{ cursor: 'pointer' }}>
                           <ImageIcon size={12} /> SUBIR CAPTURA / IMAGEN A ESTA TARJETA
                           <input
@@ -1369,6 +1576,34 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
                         </div>
 
                         {/* Deep structured fields display */}
+                        {(card.details?.enemyTier || card.details?.enemyMoves) && (
+                          <div
+                            className="pixel-panel-dark"
+                            style={{ padding: '6px 8px', fontSize: 11, color: '#f5d0fe', borderColor: '#e879f9' }}
+                          >
+                            {card.details.enemyTier && (
+                              <div>
+                                <strong style={{ color: '#e879f9' }}>Rango: </strong>
+                                {card.details.enemyTier}
+                              </div>
+                            )}
+                            {card.details.enemyMoves && (
+                              <div>
+                                <strong style={{ color: '#e879f9' }}>Ataques / Fases: </strong>
+                                {card.details.enemyMoves}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {card.details?.progressionUnlock && (
+                          <div
+                            className="pixel-panel-dark"
+                            style={{ padding: '6px 8px', fontSize: 11, color: '#c7fff9', borderColor: '#00f5d4' }}
+                          >
+                            <strong style={{ color: '#00f5d4' }}>Progresión / Desbloqueo: </strong>
+                            {card.details.progressionUnlock}
+                          </div>
+                        )}
                         {card.details?.whatMakesItGreat && (
                           <div
                             className="pixel-panel-dark"
@@ -1500,6 +1735,14 @@ export const WhiteboardView: React.FC<WhiteboardViewProps> = ({
                           onClick={() => spawnConnectedCard(card, 'escenario', 'Abre camino a')}
                         >
                           <GitBranch size={10} /> +Escenario
+                        </button>
+                        <button
+                          className="pixel-btn pixel-btn-sm"
+                          style={{ padding: '2px 5px', fontSize: 10, color: '#e879f9' }}
+                          title="Crear Enemigo / Subjefe / Jefe conectado"
+                          onClick={() => spawnConnectedCard(card, 'enemigo', 'Jefe / enemigo aquí')}
+                        >
+                          <GitBranch size={10} /> +Jefe
                         </button>
                       </div>
                     )}

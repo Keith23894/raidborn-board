@@ -16,6 +16,7 @@ import {
 import { LoginScreen } from './components/LoginScreen';
 import { TopBar, type AppTab } from './components/TopBar';
 import { WhiteboardView } from './components/WhiteboardView';
+import { MapExtensionView } from './components/MapExtensionView';
 import { BugsTrackerView } from './components/BugsTrackerView';
 import { GalleryView } from './components/GalleryView';
 import { SceneComposer2D } from './components/SceneComposer2D';
@@ -281,6 +282,25 @@ export const App: React.FC = () => {
                   setActiveTab('lab3d');
                   retroSfx.click();
                 }}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'map' && (
+              <MapExtensionView
+                roomCode={roomState.roomCode}
+                syncMode={syncMode}
+                workspace={
+                  roomState.mapWorkspace || {
+                    selectedMapKey: 'paso_del_roble:0:main',
+                    paddingByMap: {},
+                    extensions: [],
+                  }
+                }
+                profile={profile}
+                onChangeWorkspace={(mapWorkspace) =>
+                  commitState((prev) => ({ ...prev, mapWorkspace }))
+                }
                 onNotify={notify}
               />
             )}

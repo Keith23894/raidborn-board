@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AssetCategory, AssetItem, DevProfile } from '../types/board';
 import { uploadAssetFile, type SyncMode } from '../services/syncService';
+import { getGamePixelArtPack } from '../utils/pixelSprites';
 import { PixelSketchModal } from './PixelSketchModal';
 import { retroSfx } from '../utils/retroSfx';
 
@@ -115,6 +116,32 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     if (previewAsset?.id === id) setPreviewAsset(null);
   };
 
+  const handleLoadPixelPack = () => {
+    const existingIds = new Set(assets.map((a) => a.id));
+    const pack = getGamePixelArtPack();
+    const toAdd: AssetItem[] = pack
+      .filter((p) => !existingIds.has(p.id))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        kind: 'image',
+        category: p.category,
+        url: p.url,
+        notes: p.notes,
+        tags: p.tags,
+        authorName: profile.name,
+        createdAt: new Date().toISOString(),
+        comments: [],
+      }));
+    if (toAdd.length === 0) {
+      onNotify('Ya tienes todo el Pack Pixel-Art en la Galería');
+      return;
+    }
+    onChangeAssets([...toAdd, ...assets]);
+    retroSfx.add();
+    onNotify(`${toAdd.length} assets del Pack Pixel-Art añadidos a la Galería`);
+  };
+
   return (
     <div
       style={{
@@ -177,6 +204,14 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           onClick={() => setShowSketchCreator(true)}
         >
           <Paintbrush size={14} /> CREAR SPRITE PIXEL
+        </button>
+
+        <button
+          className="pixel-btn pixel-btn-green"
+          onClick={handleLoadPixelPack}
+          title="Añadir Mineral de hierro, Cristales, Leña, Árbol, Cueva, Paisaje y Personaje"
+        >
+          <Sparkles size={14} /> PACK PIXEL-ART
         </button>
 
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginLeft: 8 }}>
