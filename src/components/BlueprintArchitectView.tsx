@@ -1,19 +1,24 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Camera,
   Circle,
   Copy,
+  Eraser,
   Expand,
-  Hand,
+  FilePlus2,
   Lock,
-  Plus,
+  MousePointer2,
   RectangleHorizontal,
+  Redo2,
   Save,
   Square,
   Tag,
   Trash2,
+  Undo2,
   Unlock,
   ZoomIn,
   ZoomOut,
@@ -32,12 +37,13 @@ import { retroSfx } from '../utils/retroSfx';
 
 type BlueprintTool = 'select' | 'rect' | 'rounded' | 'circle' | 'arrow' | 'callout' | 'delete';
 
-const WORLD_TYPES = [
+const WORLD_TYPE_PRESETS = [
   'Aldea',
   'Fortaleza',
   'Campamento',
   'Mazmorra / Cueva',
   'Arena de Jefe',
+  'Templo / Santuario',
   'Mundo Abierto',
 ];
 
@@ -208,6 +214,8 @@ interface BlueprintArchitectViewProps {
   onNotify: (msg: string) => void;
 }
 
+type SelectionItem = { type: 'shape' | 'arrow' | 'callout'; id: string };
+
 export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
   blueprints,
   onChangeBlueprints,
@@ -224,16 +232,29 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
   const [tool, setTool] = useState<BlueprintTool>('select');
   const [zoom, setZoom] = useState(1);
   const [lockFrames, setLockFrames] = useState(true);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [cursorCoords, setCursorCoords] = useState<{ x: number; y: number } | null>(null);
+
+  // Undo / Redo stacks (Ctrl+Z / Ctrl+Y)
+  const [past, setPast] = useState<LevelBlueprint[]>([]);
+  const [future, setFuture] = useState<LevelBlueprint[]>([]);
+
+  // Multi-selection support + marquee selection box
+  const [selection, setSelection] = useState<SelectionItem[]>([]);
+  const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(
+    null
+  );
+
+  // Empty Blueprint / "Define what this structure is" setup prompt
+  const [dismissedEmptyPrompt, setDismissedEmptyPrompt] = useState(false);
+  const [emptyStructureName, setEmptyStructureName] = useState('');
+  const [emptyStructureType, setEmptyStructureType] = useState('Fortaleza');
+  const [emptyCreatePerimeter, setEmptyCreatePerimeter] = useState(true);
 
   const [draftRole, setDraftRole] = useState<BlueprintSectionRole>('casa');
   const [draftLabel, setDraftLabel] = useState('');
   const [draftSublabel, setDraftSublabel] = useState('');
   const [draftDashed, setDraftDashed] = useState(false);
-
-  const [selectedRef, setSelectedRef] = useState<{
-    type: 'shape' | 'arrow' | 'callout';
-    id: string;
-  } | null>(null);
 
   const [drawPreview, setDrawPreview] = useState<{
     x1: number;
@@ -245,12 +266,12 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
   const dragActionRef = useRef<
     | null
     | {
-        mode: 'move-shape';
-        id: string;
+        mode: 'move-multi';
         startX: number;
         startY: number;
-        origX: number;
-        origY: number;
+        origShapes: Record<string, { x: number; y: number }>;
+        origCallouts: Record<string, { ax: number; ay: number; lx: number; ly: number }>;
+        origArrows: Record<string, { x1: number; y1: number; x2: number; y2: number }>;
       }
     | {
         mode: 'resize-shape';
@@ -277,6 +298,11 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
         origY: number;
       }
     | {
+        mode: 'marquee';
+        startX: number;
+        startY: number;
+      }
+    | {
         mode: 'draw';
         startX: number;
         startY: number;
@@ -286,16 +312,110 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
   const svgRef = useRef<SVGSVGElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
 
-  const commitActive = (updater: (bp: LevelBlueprint) => LevelBlueprint) => {
-    const base = blueprints.length > 0 ? blueprints : list;
-    onChangeBlueprints(
-      base.map((b) =>
-        b.id === active.id ? { ...updater(b), updatedAt: new Date().toISOString() } : b
-      )
-    );
-  };
+  const replaceActive = useCallback(
+    (nextBp: LevelBlueprint) => {
+      const base = blueprints.length > 0 ? blueprints : list;
+      onChangeBlueprints(
+        base.map((b) =>
+          b.id === active.id ? { ...nextBp, updatedAt: new Date().toISOString() } : b
+        )
+      );
+    },
+    [active.id, blueprints, list, onChangeBlueprints]
+  );
 
-  const snap = (v: number) => Math.round(v / 10) * 10;
+  const pushUndoSnapshot = useCallback((snapshot: LevelBlueprint) => {
+    setPast((p) => [...p.slice(-39), snapshot]);
+    setFuture([]);
+  }, []);
+
+  const commitActive = useCallback(
+    (updater: (bp: LevelBlueprint) => LevelBlueprint, recordHistory = true) => {
+      if (recordHistory) {
+        pushUndoSnapshot(active);
+      }
+      replaceActive(updater(active));
+    },
+    [active, pushUndoSnapshot, replaceActive]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [active, ...f.slice(0, 39)]);
+    replaceActive(previous);
+    setSelection([]);
+    retroSfx.click();
+    onNotify('Deshecho (Ctrl+Z)');
+  }, [active, onNotify, past, replaceActive]);
+
+  const handleRedo = useCallback(() => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p.slice(-39), active]);
+    replaceActive(next);
+    setSelection([]);
+    retroSfx.click();
+    onNotify('Rehecho (Ctrl+Y)');
+  }, [active, future, onNotify, replaceActive]);
+
+  const deleteSelection = useCallback(() => {
+    if (selection.length === 0) return;
+    const shapeIds = new Set(selection.filter((s) => s.type === 'shape').map((s) => s.id));
+    const arrowIds = new Set(selection.filter((s) => s.type === 'arrow').map((s) => s.id));
+    const calloutIds = new Set(selection.filter((s) => s.type === 'callout').map((s) => s.id));
+    commitActive(
+      (bp) => ({
+        ...bp,
+        shapes: bp.shapes.filter((s) => !shapeIds.has(s.id)),
+        arrows: bp.arrows.filter((a) => !arrowIds.has(a.id)),
+        callouts: bp.callouts.filter((c) => !calloutIds.has(c.id)),
+      }),
+      true
+    );
+    setSelection([]);
+    retroSfx.delete();
+    onNotify(`${selection.length} elemento(s) eliminado(s) (Ctrl+Z para deshacer)`);
+  }, [commitActive, onNotify, selection]);
+
+  // Global Keyboard Shortcuts: Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Delete/Backspace
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selection.length > 0) {
+        e.preventDefault();
+        deleteSelection();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteSelection, handleRedo, handleUndo, selection.length]);
+
+  const isSelected = (type: SelectionItem['type'], id: string) =>
+    selection.some((s) => s.type === type && s.id === id);
+
+  const snap = (v: number) => (snapEnabled ? Math.round(v / 10) * 10 : Math.round(v));
 
   const clientToSvg = (e: React.MouseEvent): { x: number; y: number } => {
     if (!svgRef.current) return { x: 0, y: 0 };
@@ -308,7 +428,6 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
     };
   };
 
-  // Instant 1-click spawn helpers (drop near center & immediately ready to drag anywhere!)
   const quickSpawnShape = (kind: 'rect' | 'rounded' | 'circle') => {
     const meta = BLUEPRINT_ROLE_META[draftRole];
     const offset = (active.shapes.length % 6) * 20;
@@ -326,10 +445,11 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
       description: '',
       dashed: draftDashed,
     };
-    commitActive((bp) => ({ ...bp, shapes: [...bp.shapes, created] }));
-    setSelectedRef({ type: 'shape', id: created.id });
+    commitActive((bp) => ({ ...bp, shapes: [...bp.shapes, created] }), true);
+    setSelection([{ type: 'shape', id: created.id }]);
     setTool('select');
     setDraftLabel('');
+    setDismissedEmptyPrompt(true);
     retroSfx.add();
     onNotify(`"${created.label}" añadido — arrástralo adonde quieras`);
   };
@@ -348,12 +468,12 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
       color: meta.stroke,
       withArrowHead: true,
     };
-    commitActive((bp) => ({ ...bp, arrows: [...bp.arrows, created] }));
-    setSelectedRef({ type: 'arrow', id: created.id });
+    commitActive((bp) => ({ ...bp, arrows: [...bp.arrows, created] }), true);
+    setSelection([{ type: 'arrow', id: created.id }]);
     setTool('select');
     setDraftLabel('');
+    setDismissedEmptyPrompt(true);
     retroSfx.connect();
-    onNotify('Flecha añadida — arrastra sus puntas para acomodarla');
   };
 
   const quickSpawnCallout = () => {
@@ -370,13 +490,40 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
       sublabel: draftSublabel.trim() || meta.label,
       color: meta.stroke,
     };
-    commitActive((bp) => ({ ...bp, callouts: [...bp.callouts, created] }));
-    setSelectedRef({ type: 'callout', id: created.id });
+    commitActive((bp) => ({ ...bp, callouts: [...bp.callouts, created] }), true);
+    setSelection([{ type: 'callout', id: created.id }]);
     setTool('select');
     setDraftLabel('');
     setDraftSublabel('');
+    setDismissedEmptyPrompt(true);
     retroSfx.add();
-    onNotify('Etiqueta añadida — arrastra el cartel y el punto adonde quieras');
+  };
+
+  const startMultiMove = (items: SelectionItem[], startPt: { x: number; y: number }) => {
+    pushUndoSnapshot(active);
+    const origShapes: Record<string, { x: number; y: number }> = {};
+    const origCallouts: Record<string, { ax: number; ay: number; lx: number; ly: number }> = {};
+    const origArrows: Record<string, { x1: number; y1: number; x2: number; y2: number }> = {};
+    items.forEach((it) => {
+      if (it.type === 'shape') {
+        const s = active.shapes.find((x) => x.id === it.id);
+        if (s) origShapes[s.id] = { x: s.x, y: s.y };
+      } else if (it.type === 'callout') {
+        const c = active.callouts.find((x) => x.id === it.id);
+        if (c) origCallouts[c.id] = { ax: c.anchorX, ay: c.anchorY, lx: c.labelX, ly: c.labelY };
+      } else if (it.type === 'arrow') {
+        const a = active.arrows.find((x) => x.id === it.id);
+        if (a) origArrows[a.id] = { x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2 };
+      }
+    });
+    dragActionRef.current = {
+      mode: 'move-multi',
+      startX: startPt.x,
+      startY: startPt.y,
+      origShapes,
+      origCallouts,
+      origArrows,
+    };
   };
 
   const handleSvgMouseDown = (e: React.MouseEvent) => {
@@ -396,99 +543,184 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
     }
 
     if (tool === 'select') {
-      setSelectedRef(null);
+      if (!e.shiftKey) setSelection([]);
+      dragActionRef.current = { mode: 'marquee', startX: pt.x, startY: pt.y };
+      setMarquee({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
     }
   };
 
   const handleSvgMouseMove = (e: React.MouseEvent) => {
+    const pt = clientToSvg(e);
+    setCursorCoords(pt);
+
     const action = dragActionRef.current;
     if (!action) return;
-    const pt = clientToSvg(e);
 
     if (action.mode === 'draw') {
       setDrawPreview({ x1: action.startX, y1: action.startY, x2: pt.x, y2: pt.y });
       return;
     }
 
-    if (action.mode === 'move-shape') {
+    if (action.mode === 'marquee') {
+      setMarquee({ x1: action.startX, y1: action.startY, x2: pt.x, y2: pt.y });
+      return;
+    }
+
+    if (action.mode === 'move-multi') {
       const dx = pt.x - action.startX;
       const dy = pt.y - action.startY;
-      commitActive((bp) => ({
-        ...bp,
-        shapes: bp.shapes.map((s) =>
-          s.id === action.id ? { ...s, x: action.origX + dx, y: action.origY + dy } : s
-        ),
-      }));
+      commitActive(
+        (bp) => ({
+          ...bp,
+          shapes: bp.shapes.map((s) =>
+            action.origShapes[s.id]
+              ? { ...s, x: action.origShapes[s.id].x + dx, y: action.origShapes[s.id].y + dy }
+              : s
+          ),
+          callouts: bp.callouts.map((c) =>
+            action.origCallouts[c.id]
+              ? {
+                  ...c,
+                  anchorX: action.origCallouts[c.id].ax + dx,
+                  anchorY: action.origCallouts[c.id].ay + dy,
+                  labelX: action.origCallouts[c.id].lx + dx,
+                  labelY: action.origCallouts[c.id].ly + dy,
+                }
+              : c
+          ),
+          arrows: bp.arrows.map((a) =>
+            action.origArrows[a.id]
+              ? {
+                  ...a,
+                  x1: action.origArrows[a.id].x1 + dx,
+                  y1: action.origArrows[a.id].y1 + dy,
+                  x2: action.origArrows[a.id].x2 + dx,
+                  y2: action.origArrows[a.id].y2 + dy,
+                }
+              : a
+          ),
+        }),
+        false
+      );
       return;
     }
 
     if (action.mode === 'resize-shape') {
       const dx = pt.x - action.startX;
       const dy = pt.y - action.startY;
-      commitActive((bp) => ({
-        ...bp,
-        shapes: bp.shapes.map((s) =>
-          s.id === action.id
-            ? { ...s, w: Math.max(30, action.origW + dx), h: Math.max(30, action.origH + dy) }
-            : s
-        ),
-      }));
+      commitActive(
+        (bp) => ({
+          ...bp,
+          shapes: bp.shapes.map((s) =>
+            s.id === action.id
+              ? { ...s, w: Math.max(30, action.origW + dx), h: Math.max(30, action.origH + dy) }
+              : s
+          ),
+        }),
+        false
+      );
       return;
     }
 
     if (action.mode === 'move-callout-label') {
       const dx = pt.x - action.startX;
       const dy = pt.y - action.startY;
-      commitActive((bp) => ({
-        ...bp,
-        callouts: bp.callouts.map((c) =>
-          c.id === action.id ? { ...c, labelX: action.origX + dx, labelY: action.origY + dy } : c
-        ),
-      }));
+      commitActive(
+        (bp) => ({
+          ...bp,
+          callouts: bp.callouts.map((c) =>
+            c.id === action.id ? { ...c, labelX: action.origX + dx, labelY: action.origY + dy } : c
+          ),
+        }),
+        false
+      );
       return;
     }
 
     if (action.mode === 'move-callout-anchor') {
       const dx = pt.x - action.startX;
       const dy = pt.y - action.startY;
-      commitActive((bp) => ({
-        ...bp,
-        callouts: bp.callouts.map((c) =>
-          c.id === action.id
-            ? { ...c, anchorX: action.origX + dx, anchorY: action.origY + dy }
-            : c
-        ),
-      }));
+      commitActive(
+        (bp) => ({
+          ...bp,
+          callouts: bp.callouts.map((c) =>
+            c.id === action.id
+              ? { ...c, anchorX: action.origX + dx, anchorY: action.origY + dy }
+              : c
+          ),
+        }),
+        false
+      );
       return;
     }
 
     if (action.mode === 'move-arrow-start') {
       const dx = pt.x - action.startX;
       const dy = pt.y - action.startY;
-      commitActive((bp) => ({
-        ...bp,
-        arrows: bp.arrows.map((a) =>
-          a.id === action.id ? { ...a, x1: action.origX + dx, y1: action.origY + dy } : a
-        ),
-      }));
+      commitActive(
+        (bp) => ({
+          ...bp,
+          arrows: bp.arrows.map((a) =>
+            a.id === action.id ? { ...a, x1: action.origX + dx, y1: action.origY + dy } : a
+          ),
+        }),
+        false
+      );
       return;
     }
 
     if (action.mode === 'move-arrow-end') {
       const dx = pt.x - action.startX;
       const dy = pt.y - action.startY;
-      commitActive((bp) => ({
-        ...bp,
-        arrows: bp.arrows.map((a) =>
-          a.id === action.id ? { ...a, x2: action.origX + dx, y2: action.origY + dy } : a
-        ),
-      }));
+      commitActive(
+        (bp) => ({
+          ...bp,
+          arrows: bp.arrows.map((a) =>
+            a.id === action.id ? { ...a, x2: action.origX + dx, y2: action.origY + dy } : a
+          ),
+        }),
+        false
+      );
     }
   };
 
   const handleSvgMouseUp = () => {
     const action = dragActionRef.current;
     dragActionRef.current = null;
+
+    if (action?.mode === 'marquee' && marquee) {
+      const minX = Math.min(marquee.x1, marquee.x2);
+      const maxX = Math.max(marquee.x1, marquee.x2);
+      const minY = Math.min(marquee.y1, marquee.y2);
+      const maxY = Math.max(marquee.y1, marquee.y2);
+      if (maxX - minX > 8 || maxY - minY > 8) {
+        const picked: SelectionItem[] = [];
+        active.shapes.forEach((s) => {
+          const isBg = Boolean(s.dashed && s.w >= 350 && s.h >= 250);
+          if (isBg && lockFrames) return;
+          const cx = s.x + s.w / 2;
+          const cy = s.y + s.h / 2;
+          if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) {
+            picked.push({ type: 'shape', id: s.id });
+          }
+        });
+        active.callouts.forEach((c) => {
+          if (c.labelX >= minX && c.labelX <= maxX && c.labelY >= minY && c.labelY <= maxY) {
+            picked.push({ type: 'callout', id: c.id });
+          }
+        });
+        active.arrows.forEach((a) => {
+          const mx = (a.x1 + a.x2) / 2;
+          const my = (a.y1 + a.y2) / 2;
+          if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) {
+            picked.push({ type: 'arrow', id: a.id });
+          }
+        });
+        setSelection(picked);
+      }
+      setMarquee(null);
+      return;
+    }
 
     if (action?.mode === 'draw' && drawPreview) {
       const { x1, y1, x2, y2 } = drawPreview;
@@ -513,10 +745,11 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
           description: '',
           dashed: draftDashed,
         };
-        commitActive((bp) => ({ ...bp, shapes: [...bp.shapes, created] }));
-        setSelectedRef({ type: 'shape', id: created.id });
-        setTool('select'); // Auto-switch to MOVE so user can immediately drag/resize!
+        commitActive((bp) => ({ ...bp, shapes: [...bp.shapes, created] }), true);
+        setSelection([{ type: 'shape', id: created.id }]);
+        setTool('select');
         setDraftLabel('');
+        setDismissedEmptyPrompt(true);
         retroSfx.add();
       } else if (tool === 'arrow') {
         const dist = Math.hypot(x2 - x1, y2 - y1);
@@ -530,10 +763,11 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
           color: roleMeta.stroke,
           withArrowHead: true,
         };
-        commitActive((bp) => ({ ...bp, arrows: [...bp.arrows, created] }));
-        setSelectedRef({ type: 'arrow', id: created.id });
+        commitActive((bp) => ({ ...bp, arrows: [...bp.arrows, created] }), true);
+        setSelection([{ type: 'arrow', id: created.id }]);
         setTool('select');
         setDraftLabel('');
+        setDismissedEmptyPrompt(true);
         retroSfx.connect();
       } else if (tool === 'callout') {
         const dist = Math.hypot(x2 - x1, y2 - y1);
@@ -547,11 +781,12 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
           sublabel: draftSublabel.trim() || roleMeta.label,
           color: roleMeta.stroke,
         };
-        commitActive((bp) => ({ ...bp, callouts: [...bp.callouts, created] }));
-        setSelectedRef({ type: 'callout', id: created.id });
+        commitActive((bp) => ({ ...bp, callouts: [...bp.callouts, created] }), true);
+        setSelection([{ type: 'callout', id: created.id }]);
         setTool('select');
         setDraftLabel('');
         setDraftSublabel('');
+        setDismissedEmptyPrompt(true);
         retroSfx.add();
       }
     }
@@ -559,13 +794,13 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
     setDrawPreview(null);
   };
 
-  const handleCreateBlueprint = () => {
+  const handleCreateEmptyBlueprint = () => {
     const created: LevelBlueprint = {
       id: `bp-${Date.now()}`,
-      name: `Plano ${list.length + 1}`,
-      worldType: 'Fortaleza',
-      width: 1200,
-      height: 800,
+      name: `Estructura ${list.length + 1}`,
+      worldType: 'Sin definir',
+      width: 1100,
+      height: 740,
       shapes: [],
       arrows: [],
       callouts: [],
@@ -573,19 +808,88 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
     };
     onChangeBlueprints([...list, created]);
     setActiveId(created.id);
-    setSelectedRef(null);
+    setSelection([]);
+    setPast([]);
+    setFuture([]);
+    setDismissedEmptyPrompt(false);
+    setEmptyStructureName(created.name);
+    setEmptyStructureType('Fortaleza');
     retroSfx.add();
-    onNotify('Nuevo plano limpio creado (1200×800)');
+    onNotify('Plano vacío creado — define qué es la estructura para empezar');
+  };
+
+  const handleClearCurrentBlueprint = () => {
+    commitActive(
+      (bp) => ({
+        ...bp,
+        shapes: [],
+        arrows: [],
+        callouts: [],
+      }),
+      true
+    );
+    setSelection([]);
+    setDismissedEmptyPrompt(false);
+    setEmptyStructureName(active.name);
+    setEmptyStructureType(active.worldType === 'Sin definir' ? 'Aldea' : active.worldType);
+    retroSfx.delete();
+    onNotify('Plano limpiado (Ctrl+Z para deshacer)');
+  };
+
+  const handleApplyEmptyStructure = (e: React.FormEvent) => {
+    e.preventDefault();
+    const chosenType = emptyStructureType.trim() || 'Estructura';
+    const chosenName = emptyStructureName.trim() || `Plano: ${chosenType}`;
+    const roleMap: Record<string, BlueprintSectionRole> = {
+      Aldea: 'aldea',
+      Fortaleza: 'fortaleza',
+      Campamento: 'aldea',
+      'Mazmorra / Cueva': 'mazmorra',
+      'Arena de Jefe': 'peligro',
+      'Templo / Santuario': 'plaza',
+      'Mundo Abierto': 'aldea',
+    };
+    const role: BlueprintSectionRole = roleMap[chosenType] || 'fortaleza';
+
+    commitActive(
+      (bp) => ({
+        ...bp,
+        name: chosenName,
+        worldType: chosenType,
+        shapes: emptyCreatePerimeter
+          ? [
+              {
+                id: `sh-perim-${Date.now()}`,
+                kind: 'rect',
+                x: 80,
+                y: 40,
+                w: Math.max(300, bp.width - 160),
+                h: Math.max(240, bp.height - 80),
+                role,
+                label: `PERÍMETRO: ${chosenType.toUpperCase()}`,
+                description: `Estructura principal tipo ${chosenType}.`,
+                dashed: true,
+              },
+            ]
+          : [],
+      }),
+      true
+    );
+    setDismissedEmptyPrompt(true);
+    retroSfx.exportOk();
+    onNotify(`Estructura "${chosenType}" lista para diseñar`);
   };
 
   const handleResizeBlueprintCanvas = (dw: number, dh: number) => {
-    commitActive((bp) => ({
-      ...bp,
-      width: Math.min(4000, Math.max(600, bp.width + dw)),
-      height: Math.min(3000, Math.max(450, bp.height + dh)),
-    }));
+    commitActive(
+      (bp) => ({
+        ...bp,
+        width: Math.min(4000, Math.max(600, bp.width + dw)),
+        height: Math.min(3000, Math.max(450, bp.height + dh)),
+      }),
+      true
+    );
     retroSfx.add();
-    onNotify('Tamaño del plano ampliado');
   };
 
   const handleDuplicateSelectedShape = (sh: BlueprintShape) => {
@@ -596,9 +900,22 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
       y: sh.y + 30,
       label: `${sh.label} (copia)`,
     };
-    commitActive((bp) => ({ ...bp, shapes: [...bp.shapes, copy] }));
-    setSelectedRef({ type: 'shape', id: copy.id });
+    commitActive((bp) => ({ ...bp, shapes: [...bp.shapes, copy] }), true);
+    setSelection([{ type: 'shape', id: copy.id }]);
     retroSfx.add();
+  };
+
+  const moveShapeOrder = (id: string, dir: 'up' | 'down') => {
+    commitActive((bp) => {
+      const idx = bp.shapes.findIndex((s) => s.id === id);
+      if (idx === -1) return bp;
+      const next = [...bp.shapes];
+      const swap = dir === 'up' ? idx + 1 : idx - 1;
+      if (swap < 0 || swap >= next.length) return bp;
+      [next[idx], next[swap]] = [next[swap], next[idx]];
+      return { ...bp, shapes: next };
+    }, true);
+    retroSfx.click();
   };
 
   const handleExportPng = async (saveToGallery: boolean) => {
@@ -625,104 +942,131 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
     }
   };
 
+  const primarySelected = selection.length === 1 ? selection[0] : null;
   const selectedShape =
-    selectedRef?.type === 'shape'
-      ? active.shapes.find((s) => s.id === selectedRef.id) || null
+    primarySelected?.type === 'shape'
+      ? active.shapes.find((s) => s.id === primarySelected.id) || null
       : null;
   const selectedArrow =
-    selectedRef?.type === 'arrow'
-      ? active.arrows.find((a) => a.id === selectedRef.id) || null
+    primarySelected?.type === 'arrow'
+      ? active.arrows.find((a) => a.id === primarySelected.id) || null
       : null;
   const selectedCallout =
-    selectedRef?.type === 'callout'
-      ? active.callouts.find((c) => c.id === selectedRef.id) || null
+    primarySelected?.type === 'callout'
+      ? active.callouts.find((c) => c.id === primarySelected.id) || null
       : null;
 
-  const deleteSelected = (type: 'shape' | 'arrow' | 'callout', id: string) => {
-    commitActive((bp) => ({
-      ...bp,
-      shapes: type === 'shape' ? bp.shapes.filter((s) => s.id !== id) : bp.shapes,
-      arrows: type === 'arrow' ? bp.arrows.filter((a) => a.id !== id) : bp.arrows,
-      callouts: type === 'callout' ? bp.callouts.filter((c) => c.id !== id) : bp.callouts,
-    }));
-    if (selectedRef?.id === id) setSelectedRef(null);
-    retroSfx.delete();
-  };
+  const isEmptyBlueprint =
+    active.shapes.length === 0 && active.arrows.length === 0 && active.callouts.length === 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
-      {/* Top Toolbar: Tools + Canvas Dimensions + Zoom */}
+      {/* Pro Top Bar: Select / Undo / Redo / Delete / Tools / Custom Size */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 7,
+          gap: 6,
           padding: '7px 14px',
           background: '#161930',
           borderBottom: '2px solid #2c3158',
           flexWrap: 'wrap',
         }}
       >
-        <div className="pixel-panel-dark" style={{ display: 'flex', gap: 4, padding: 3, flexWrap: 'wrap' }}>
+        {/* Undo / Redo (Ctrl+Z / Ctrl+Y) */}
+        <div className="pixel-panel-dark" style={{ display: 'flex', gap: 3, padding: 3 }}>
+          <button
+            className="pixel-btn pixel-btn-sm"
+            disabled={past.length === 0}
+            onClick={handleUndo}
+            title="Deshacer (Ctrl+Z)"
+          >
+            <Undo2 size={12} />
+          </button>
+          <button
+            className="pixel-btn pixel-btn-sm"
+            disabled={future.length === 0}
+            onClick={handleRedo}
+            title="Rehacer (Ctrl+Y)"
+          >
+            <Redo2 size={12} />
+          </button>
+        </div>
+
+        {/* Dedicated Select + Draw Tools */}
+        <div className="pixel-panel-dark" style={{ display: 'flex', gap: 3, padding: 3, flexWrap: 'wrap' }}>
           <button
             className={`pixel-btn pixel-btn-sm ${tool === 'select' ? 'pixel-btn-cyan' : ''}`}
             onClick={() => setTool('select')}
-            title="Haz clic y arrastra cualquier figura, etiqueta o flecha"
+            title="Seleccionar (clic, Shift+clic o arrastra cuadro) y mover figuras"
           >
-            <Hand size={12} /> MOVER
+            <MousePointer2 size={12} /> SELECCIONAR
           </button>
           <button
             className={`pixel-btn pixel-btn-sm ${tool === 'rect' ? 'pixel-btn-green' : ''}`}
             onClick={() => setTool('rect')}
-            title="Clic o arrastra en el plano para dibujar un rectángulo"
+            title="Dibujar rectángulo"
           >
             <Square size={12} /> RECT
           </button>
           <button
             className={`pixel-btn pixel-btn-sm ${tool === 'rounded' ? 'pixel-btn-green' : ''}`}
             onClick={() => setTool('rounded')}
-            title="Clic o arrastra para dibujar sala redondeada"
+            title="Dibujar sala redondeada"
           >
             <RectangleHorizontal size={12} /> SALA
           </button>
           <button
             className={`pixel-btn pixel-btn-sm ${tool === 'circle' ? 'pixel-btn-green' : ''}`}
             onClick={() => setTool('circle')}
-            title="Clic o arrastra para dibujar círculo o plaza"
+            title="Dibujar círculo o plaza"
           >
             <Circle size={12} /> CÍRCULO
           </button>
           <button
             className={`pixel-btn pixel-btn-sm ${tool === 'arrow' ? 'pixel-btn-purple' : ''}`}
             onClick={() => setTool('arrow')}
-            title="Arrastra para dibujar camino o flecha"
+            title="Dibujar camino o flecha"
           >
             <ArrowRight size={12} /> FLECHA
           </button>
           <button
             className={`pixel-btn pixel-btn-sm ${tool === 'callout' ? 'pixel-btn-gold' : ''}`}
             onClick={() => setTool('callout')}
-            title="Arrastra desde el punto al cartel de etiqueta"
+            title="Etiquetador con línea de llamada"
           >
             <Tag size={12} /> ETIQUETA
           </button>
           <button
             className={`pixel-btn pixel-btn-sm ${tool === 'delete' ? 'pixel-btn-danger' : ''}`}
             onClick={() => setTool('delete')}
-            title="Clic en cualquier elemento para borrarlo"
+            title="Borrador: clic en cualquier figura para eliminarla"
           >
-            <Trash2 size={12} /> BORRAR
+            <Eraser size={12} /> BORRADOR
           </button>
         </div>
 
-        {/* Blueprint Selector & Type */}
+        {/* Dedicated Delete Selected Button */}
+        <button
+          className="pixel-btn pixel-btn-sm pixel-btn-danger"
+          disabled={selection.length === 0}
+          onClick={deleteSelection}
+          title="Eliminar elementos seleccionados (Tecla Supr / Delete)"
+        >
+          <Trash2 size={12} /> ELIMINAR{selection.length > 0 ? ` (${selection.length})` : ''}
+        </button>
+
+        {/* Blueprint Selector + New Blank + Clear */}
         <select
           className="pixel-select"
-          style={{ width: 175, padding: '5px 7px', fontSize: 11 }}
+          style={{ width: 165, padding: '5px 6px', fontSize: 11 }}
           value={active.id}
           onChange={(e) => {
             setActiveId(e.target.value);
-            setSelectedRef(null);
+            setSelection([]);
+            setPast([]);
+            setFuture([]);
+            setDismissedEmptyPrompt(false);
           }}
         >
           {list.map((b) => (
@@ -732,70 +1076,71 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
           ))}
         </select>
 
-        <select
-          className="pixel-select"
-          style={{ width: 120, padding: '5px 6px', fontSize: 11 }}
-          value={active.worldType}
-          onChange={(e) => commitActive((bp) => ({ ...bp, worldType: e.target.value }))}
+        <button
+          className="pixel-btn pixel-btn-sm pixel-btn-cyan"
+          onClick={handleCreateEmptyBlueprint}
+          title="Crear un plano en blanco y definir qué estructura es"
         >
-          {WORLD_TYPES.map((wt) => (
-            <option key={wt} value={wt}>
-              {wt}
-            </option>
-          ))}
-        </select>
-
-        <button className="pixel-btn pixel-btn-sm pixel-btn-cyan" onClick={handleCreateBlueprint}>
-          <Plus size={12} /> NUEVO
+          <FilePlus2 size={12} /> NUEVO VACÍO
         </button>
 
-        {/* Custom Blueprint Size Controls ("agrandar el plano a la medida que quiera") */}
+        <button
+          className="pixel-btn pixel-btn-sm"
+          onClick={handleClearCurrentBlueprint}
+          title="Limpiar este plano para empezar desde cero"
+        >
+          LIMPIAR
+        </button>
+
+        {/* Custom Blueprint Size Controls */}
         <div
           className="pixel-panel-dark"
           style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '2px 6px' }}
-          title="Cambia el tamaño total del plano a la medida que quieras"
         >
           <span className="pixel-label" style={{ fontSize: 9 }}>
-            PLANO:
+            MEDIDA:
           </span>
           <input
             type="number"
             className="pixel-input"
-            style={{ width: 58, padding: '2px 4px', fontSize: 11 }}
+            style={{ width: 56, padding: '2px 4px', fontSize: 11 }}
             min={600}
             max={4000}
             step={50}
             value={active.width}
             onChange={(e) =>
-              commitActive((bp) => ({
-                ...bp,
-                width: Math.min(4000, Math.max(600, Number(e.target.value) || 960)),
-              }))
+              commitActive(
+                (bp) => ({
+                  ...bp,
+                  width: Math.min(4000, Math.max(600, Number(e.target.value) || 960)),
+                }),
+                true
+              )
             }
-            title="Ancho del plano (px)"
           />
           <span style={{ fontSize: 10, color: '#9da4d4' }}>×</span>
           <input
             type="number"
             className="pixel-input"
-            style={{ width: 58, padding: '2px 4px', fontSize: 11 }}
+            style={{ width: 56, padding: '2px 4px', fontSize: 11 }}
             min={450}
             max={3000}
             step={50}
             value={active.height}
             onChange={(e) =>
-              commitActive((bp) => ({
-                ...bp,
-                height: Math.min(3000, Math.max(450, Number(e.target.value) || 660)),
-              }))
+              commitActive(
+                (bp) => ({
+                  ...bp,
+                  height: Math.min(3000, Math.max(450, Number(e.target.value) || 660)),
+                }),
+                true
+              )
             }
-            title="Alto del plano (px)"
           />
           <button
             className="pixel-btn pixel-btn-sm pixel-btn-green"
             style={{ padding: '2px 5px', fontSize: 9 }}
             onClick={() => handleResizeBlueprintCanvas(240, 180)}
-            title="Agrandar plano (+240 ancho y +180 alto)"
           >
             <Expand size={10} /> +GRANDE
           </button>
@@ -804,13 +1149,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
         <button
           className={`pixel-btn pixel-btn-sm ${lockFrames ? 'pixel-btn-purple' : ''}`}
           onClick={() => setLockFrames((v) => !v)}
-          title={
-            lockFrames
-              ? 'Perímetros punteados bloqueados (no estorban al mover casas adentro)'
-              : 'Perímetros punteados desbloqueados (puedes moverlos y redimensionarlos)'
-          }
+          title="Bloquear/desbloquear perímetros punteados de fondo"
         >
-          {lockFrames ? <Lock size={11} /> : <Unlock size={11} />} FONDO
+          {lockFrames ? <Lock size={11} /> : <Unlock size={11} />}
+        </button>
+
+        <button
+          className={`pixel-btn pixel-btn-sm ${snapEnabled ? 'pixel-btn-gold' : ''}`}
+          onClick={() => setSnapEnabled((v) => !v)}
+          title="Ajuste automático a cuadrícula de 10px"
+        >
+          SNAP
         </button>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -844,7 +1193,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
         </div>
       </div>
 
-      {/* Main Split: Left Quick-Add & Labeler Sidebar | Right Resizable Scrollable Blueprint */}
+      {/* Main Split: Left Pro Sidebar | Right Blueprint Canvas */}
       <div style={{ display: 'grid', gridTemplateColumns: '325px 1fr', flex: 1, minHeight: 0 }}>
         <aside
           style={{
@@ -854,15 +1203,45 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
             overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
-            gap: 12,
+            gap: 11,
           }}
         >
-          {/* Super-Intuitive 1-Click Creator */}
-          <div className="pixel-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="pixel-title" style={{ fontSize: 10, color: '#00f5d4' }}>
-              + AÑADIR AL PLANO (1 CLIC O ARRASTRAR)
+          {/* Blueprint Identity (Always editable — what structure is this?) */}
+          <div className="pixel-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="pixel-label" style={{ color: '#7bf1a8' }}>
+              IDENTIDAD DE LA ESTRUCTURA
             </div>
+            <input
+              className="pixel-input"
+              style={{ padding: '5px 7px', fontSize: 12 }}
+              value={active.name}
+              onChange={(e) => commitActive((bp) => ({ ...bp, name: e.target.value }), false)}
+              placeholder="Nombre del plano"
+            />
+            <div style={{ display: 'flex', gap: 4 }}>
+              <input
+                className="pixel-input"
+                style={{ padding: '4px 6px', fontSize: 11, flex: 1 }}
+                value={active.worldType}
+                onChange={(e) =>
+                  commitActive((bp) => ({ ...bp, worldType: e.target.value }), false)
+                }
+                placeholder="Qué es: Aldea, Fortaleza, Templo..."
+                list="blueprint-world-types"
+              />
+              <datalist id="blueprint-world-types">
+                {WORLD_TYPE_PRESETS.map((wt) => (
+                  <option key={wt} value={wt} />
+                ))}
+              </datalist>
+            </div>
+          </div>
 
+          {/* 1-Click Creator */}
+          <div className="pixel-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <div className="pixel-title" style={{ fontSize: 10, color: '#00f5d4' }}>
+              + AÑADIR SECCIÓN / ETIQUETA
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
               {(Object.keys(BLUEPRINT_ROLE_META) as BlueprintSectionRole[]).map((role) => (
                 <button
@@ -888,7 +1267,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
               style={{ padding: '5px 7px', fontSize: 12 }}
               value={draftLabel}
               onChange={(e) => setDraftLabel(e.target.value)}
-              placeholder="Nombre (ej: Casa pescador, Plaza, Fortaleza...)"
+              placeholder="Nombre (ej: Casa pescador, Plaza...)"
             />
 
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#cbd5e1', cursor: 'pointer' }}>
@@ -897,10 +1276,9 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                 checked={draftDashed}
                 onChange={(e) => setDraftDashed(e.target.checked)}
               />
-              Borde punteado (para perímetros o zonas)
+              Borde punteado (perímetros / zonas)
             </label>
 
-            {/* Instant 1-click spawn buttons */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
               <button
                 type="button"
@@ -947,7 +1325,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
             </div>
           </div>
 
-          {/* Selected Element Labeler & Editor */}
+          {/* Selection Inspector */}
           <div
             className="pixel-panel"
             style={{
@@ -959,27 +1337,54 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
             }}
           >
             <div className="pixel-title" style={{ fontSize: 10, color: '#ffd166' }}>
-              🏷 ETIQUETADOR — SELECCIÓN ACTUAL
+              🏷 ETIQUETADOR — SELECCIÓN ({selection.length})
             </div>
+
+            {selection.length > 1 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 11, color: '#dbe2ff' }}>
+                  Tienes <strong>{selection.length} elementos seleccionados</strong>. Arrastra cualquiera para moverlos todos juntos o elimínalos:
+                </div>
+                <button className="pixel-btn pixel-btn-sm pixel-btn-danger" onClick={deleteSelection}>
+                  <Trash2 size={12} /> ELIMINAR LOS {selection.length} SELECCIONADOS
+                </button>
+              </div>
+            )}
 
             {selectedShape && (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
                   <span className="pixel-label">SECCIÓN ({selectedShape.kind.toUpperCase()})</span>
-                  <div style={{ display: 'flex', gap: 4 }}>
+                  <div style={{ display: 'flex', gap: 3 }}>
+                    <button
+                      className="pixel-btn pixel-btn-sm"
+                      style={{ padding: '2px 5px' }}
+                      title="Traer al frente"
+                      onClick={() => moveShapeOrder(selectedShape.id, 'up')}
+                    >
+                      <ArrowUp size={11} />
+                    </button>
+                    <button
+                      className="pixel-btn pixel-btn-sm"
+                      style={{ padding: '2px 5px' }}
+                      title="Enviar atrás"
+                      onClick={() => moveShapeOrder(selectedShape.id, 'down')}
+                    >
+                      <ArrowDown size={11} />
+                    </button>
                     <button
                       className="pixel-btn pixel-btn-sm pixel-btn-gold"
-                      style={{ padding: '2px 6px' }}
-                      title="Duplicar figura"
+                      style={{ padding: '2px 5px' }}
+                      title="Duplicar"
                       onClick={() => handleDuplicateSelectedShape(selectedShape)}
                     >
                       <Copy size={11} />
                     </button>
                     <button
                       className="pixel-btn pixel-btn-sm pixel-btn-danger"
-                      style={{ padding: '2px 6px' }}
-                      title="Borrar figura"
-                      onClick={() => deleteSelected('shape', selectedShape.id)}
+                      style={{ padding: '2px 5px' }}
+                      title="Eliminar"
+                      onClick={deleteSelection}
                     >
                       <Trash2 size={11} />
                     </button>
@@ -993,14 +1398,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                     style={{ padding: '5px 6px', fontSize: 11 }}
                     value={selectedShape.role}
                     onChange={(e) =>
-                      commitActive((bp) => ({
-                        ...bp,
-                        shapes: bp.shapes.map((s) =>
-                          s.id === selectedShape.id
-                            ? { ...s, role: e.target.value as BlueprintSectionRole }
-                            : s
-                        ),
-                      }))
+                      commitActive(
+                        (bp) => ({
+                          ...bp,
+                          shapes: bp.shapes.map((s) =>
+                            s.id === selectedShape.id
+                              ? { ...s, role: e.target.value as BlueprintSectionRole }
+                              : s
+                          ),
+                        }),
+                        true
+                      )
                     }
                   >
                     {(Object.keys(BLUEPRINT_ROLE_META) as BlueprintSectionRole[]).map((r) => (
@@ -1018,12 +1426,15 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                     style={{ padding: '5px 7px', fontSize: 12 }}
                     value={selectedShape.label}
                     onChange={(e) =>
-                      commitActive((bp) => ({
-                        ...bp,
-                        shapes: bp.shapes.map((s) =>
-                          s.id === selectedShape.id ? { ...s, label: e.target.value } : s
-                        ),
-                      }))
+                      commitActive(
+                        (bp) => ({
+                          ...bp,
+                          shapes: bp.shapes.map((s) =>
+                            s.id === selectedShape.id ? { ...s, label: e.target.value } : s
+                          ),
+                        }),
+                        false
+                      )
                     }
                   />
                 </div>
@@ -1036,14 +1447,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                     style={{ padding: '5px 7px', fontSize: 11 }}
                     value={selectedShape.description}
                     onChange={(e) =>
-                      commitActive((bp) => ({
-                        ...bp,
-                        shapes: bp.shapes.map((s) =>
-                          s.id === selectedShape.id ? { ...s, description: e.target.value } : s
-                        ),
-                      }))
+                      commitActive(
+                        (bp) => ({
+                          ...bp,
+                          shapes: bp.shapes.map((s) =>
+                            s.id === selectedShape.id ? { ...s, description: e.target.value } : s
+                          ),
+                        }),
+                        false
+                      )
                     }
-                    placeholder="Qué hay dentro, quién vive aquí, eventos..."
+                    placeholder="Qué hay dentro, quién vive aquí..."
                   />
                 </div>
 
@@ -1056,12 +1470,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                       style={{ padding: '4px 6px', fontSize: 11 }}
                       value={Math.round(selectedShape.w)}
                       onChange={(e) =>
-                        commitActive((bp) => ({
-                          ...bp,
-                          shapes: bp.shapes.map((s) =>
-                            s.id === selectedShape.id ? { ...s, w: Math.max(30, Number(e.target.value)) } : s
-                          ),
-                        }))
+                        commitActive(
+                          (bp) => ({
+                            ...bp,
+                            shapes: bp.shapes.map((s) =>
+                              s.id === selectedShape.id
+                                ? { ...s, w: Math.max(30, Number(e.target.value)) }
+                                : s
+                            ),
+                          }),
+                          false
+                        )
                       }
                     />
                   </div>
@@ -1073,12 +1492,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                       style={{ padding: '4px 6px', fontSize: 11 }}
                       value={Math.round(selectedShape.h)}
                       onChange={(e) =>
-                        commitActive((bp) => ({
-                          ...bp,
-                          shapes: bp.shapes.map((s) =>
-                            s.id === selectedShape.id ? { ...s, h: Math.max(30, Number(e.target.value)) } : s
-                          ),
-                        }))
+                        commitActive(
+                          (bp) => ({
+                            ...bp,
+                            shapes: bp.shapes.map((s) =>
+                              s.id === selectedShape.id
+                                ? { ...s, h: Math.max(30, Number(e.target.value)) }
+                                : s
+                            ),
+                          }),
+                          false
+                        )
                       }
                     />
                   </div>
@@ -1087,14 +1511,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                 <SpritePicker
                   selectedId={selectedShape.pixelArtId}
                   onSelect={(item) =>
-                    commitActive((bp) => ({
-                      ...bp,
-                      shapes: bp.shapes.map((s) =>
-                        s.id === selectedShape.id
-                          ? { ...s, pixelArtId: item ? item.id : undefined }
-                          : s
-                      ),
-                    }))
+                    commitActive(
+                      (bp) => ({
+                        ...bp,
+                        shapes: bp.shapes.map((s) =>
+                          s.id === selectedShape.id
+                            ? { ...s, pixelArtId: item ? item.id : undefined }
+                            : s
+                        ),
+                      }),
+                      true
+                    )
                   }
                   compact
                 />
@@ -1108,7 +1535,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                   <button
                     className="pixel-btn pixel-btn-sm pixel-btn-danger"
                     style={{ padding: '2px 6px' }}
-                    onClick={() => deleteSelected('callout', selectedCallout.id)}
+                    onClick={deleteSelection}
                   >
                     <Trash2 size={11} />
                   </button>
@@ -1118,28 +1545,33 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                   style={{ padding: '5px 7px', fontSize: 12 }}
                   value={selectedCallout.text}
                   onChange={(e) =>
-                    commitActive((bp) => ({
-                      ...bp,
-                      callouts: bp.callouts.map((c) =>
-                        c.id === selectedCallout.id ? { ...c, text: e.target.value } : c
-                      ),
-                    }))
+                    commitActive(
+                      (bp) => ({
+                        ...bp,
+                        callouts: bp.callouts.map((c) =>
+                          c.id === selectedCallout.id ? { ...c, text: e.target.value } : c
+                        ),
+                      }),
+                      false
+                    )
                   }
-                  placeholder="Título (ej: Casa pescador)"
                 />
                 <input
                   className="pixel-input"
                   style={{ padding: '5px 7px', fontSize: 11 }}
                   value={selectedCallout.sublabel || ''}
                   onChange={(e) =>
-                    commitActive((bp) => ({
-                      ...bp,
-                      callouts: bp.callouts.map((c) =>
-                        c.id === selectedCallout.id ? { ...c, sublabel: e.target.value } : c
-                      ),
-                    }))
+                    commitActive(
+                      (bp) => ({
+                        ...bp,
+                        callouts: bp.callouts.map((c) =>
+                          c.id === selectedCallout.id ? { ...c, sublabel: e.target.value } : c
+                        ),
+                      }),
+                      false
+                    )
                   }
-                  placeholder="Qué es (ej: Aldea · Fortaleza · NPC)"
+                  placeholder="Subtítulo (Aldea, Fortaleza, NPC...)"
                 />
               </>
             )}
@@ -1151,7 +1583,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                   <button
                     className="pixel-btn pixel-btn-sm pixel-btn-danger"
                     style={{ padding: '2px 6px' }}
-                    onClick={() => deleteSelected('arrow', selectedArrow.id)}
+                    onClick={deleteSelection}
                   >
                     <Trash2 size={11} />
                   </button>
@@ -1161,32 +1593,30 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                   style={{ padding: '5px 7px', fontSize: 12 }}
                   value={selectedArrow.label}
                   onChange={(e) =>
-                    commitActive((bp) => ({
-                      ...bp,
-                      arrows: bp.arrows.map((a) =>
-                        a.id === selectedArrow.id ? { ...a, label: e.target.value } : a
-                      ),
-                    }))
+                    commitActive(
+                      (bp) => ({
+                        ...bp,
+                        arrows: bp.arrows.map((a) =>
+                          a.id === selectedArrow.id ? { ...a, label: e.target.value } : a
+                        ),
+                      }),
+                      false
+                    )
                   }
-                  placeholder="Nombre del camino o entrada"
                 />
-                <div style={{ fontSize: 10, color: '#9da4d4' }}>
-                  Arrastra los círculos amarillos de las puntas para mover o girar la flecha.
-                </div>
               </>
             )}
 
-            {!selectedShape && !selectedCallout && !selectedArrow && (
+            {selection.length === 0 && (
               <div style={{ fontSize: 11, color: '#9da4d4', lineHeight: 1.45 }}>
-                • Pulsa <strong>+ RECT / + SALA / + CÍRCULO</strong> para soltar una figura al instante y moverla con el mouse.<br />
-                • O elige una herramienta arriba y arrastra directo en el plano.<br />
-                • Usa <strong>PLANO: Ancho × Alto</strong> o <strong>+GRANDE</strong> arriba para agrandarlo a la medida que quieras.
+                • <strong>Ctrl+Z / Ctrl+Y</strong> para deshacer o rehacer.<br />
+                • En <strong>SELECCIONAR</strong>, arrastra un cuadro para elegir varias figuras juntas o pulsa <strong>Supr</strong> para eliminar.
               </div>
             )}
           </div>
         </aside>
 
-        {/* Right Scrollable & Zoomable Resizable Blueprint Canvas */}
+        {/* Right Scrollable & Zoomable Blueprint Canvas */}
         <div
           style={{
             flex: 1,
@@ -1195,8 +1625,108 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
             flexDirection: 'column',
             minHeight: 0,
             overflow: 'hidden',
+            position: 'relative',
           }}
         >
+          {/* Empty Blueprint Structure Setup Overlay ("si no hay nada yo poner qué es la estructura") */}
+          {isEmptyBlueprint && !dismissedEmptyPrompt && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                zIndex: 30,
+                background: 'rgba(8, 10, 22, 0.78)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 20,
+              }}
+            >
+              <form
+                onSubmit={handleApplyEmptyStructure}
+                className="pixel-panel"
+                style={{
+                  width: '100%',
+                  maxWidth: 480,
+                  padding: 18,
+                  borderColor: '#00f5d4',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div className="pixel-title" style={{ fontSize: 12, color: '#00f5d4' }}>
+                  PLANO EN BLANCO — ¿QUÉ ES ESTA ESTRUCTURA?
+                </div>
+                <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>
+                  Elige o escribe qué lugar vas a diseñar (Aldea, Fortaleza, Cueva de Duendes, Templo...) para preparar el plano a tu medida:
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {WORLD_TYPE_PRESETS.map((wt) => (
+                    <button
+                      key={wt}
+                      type="button"
+                      className={`pixel-btn pixel-btn-sm ${
+                        emptyStructureType === wt ? 'pixel-btn-gold' : ''
+                      }`}
+                      onClick={() => setEmptyStructureType(wt)}
+                    >
+                      {wt}
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="pixel-label" style={{ display: 'block', marginBottom: 4 }}>
+                    TIPO DE ESTRUCTURA (LIBRE)
+                  </label>
+                  <input
+                    className="pixel-input"
+                    value={emptyStructureType}
+                    onChange={(e) => setEmptyStructureType(e.target.value)}
+                    placeholder="Ej: Fortaleza Subterránea, Aldea Pesquera, Arena..."
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="pixel-label" style={{ display: 'block', marginBottom: 4 }}>
+                    NOMBRE DEL PLANO
+                  </label>
+                  <input
+                    className="pixel-input"
+                    value={emptyStructureName}
+                    onChange={(e) => setEmptyStructureName(e.target.value)}
+                    placeholder="Ej: Fortaleza de los Duendes — Fase 2"
+                  />
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={emptyCreatePerimeter}
+                    onChange={(e) => setEmptyCreatePerimeter(e.target.checked)}
+                  />
+                  Crear automáticamente el perímetro punteado de la estructura
+                </label>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="pixel-btn pixel-btn-sm"
+                    onClick={() => setDismissedEmptyPrompt(true)}
+                  >
+                    DEJAR COMPLETAMENTE VACÍO
+                  </button>
+                  <button type="submit" className="pixel-btn pixel-btn-cyan">
+                    DEFINIR ESTRUCTURA Y EMPEZAR
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
           <div
             style={{
               flex: 1,
@@ -1260,7 +1790,10 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                 onMouseDown={handleSvgMouseDown}
                 onMouseMove={handleSvgMouseMove}
                 onMouseUp={handleSvgMouseUp}
-                onMouseLeave={handleSvgMouseUp}
+                onMouseLeave={() => {
+                  setCursorCoords(null);
+                  handleSvgMouseUp();
+                }}
               >
                 <defs>
                   <marker
@@ -1276,10 +1809,10 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                   </marker>
                 </defs>
 
-                {/* 1. Shapes (dashed perimeter frames don't swallow clicks inside when lockFrames=true!) */}
+                {/* 1. Shapes */}
                 {active.shapes.map((sh) => {
                   const meta = BLUEPRINT_ROLE_META[sh.role] || BLUEPRINT_ROLE_META.casa;
-                  const isSel = selectedRef?.type === 'shape' && selectedRef.id === sh.id;
+                  const sel = isSelected('shape', sh.id);
                   const sprite = sh.pixelArtId ? pixelById.get(sh.pixelArtId) : undefined;
                   const cx = sh.x + sh.w / 2;
                   const cy = sh.y + sh.h / 2;
@@ -1290,21 +1823,30 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                     if (ignoreFillEvents) return;
                     if (tool === 'delete') {
                       e.stopPropagation();
-                      deleteSelected('shape', sh.id);
+                      commitActive(
+                        (bp) => ({ ...bp, shapes: bp.shapes.filter((s) => s.id !== sh.id) }),
+                        true
+                      );
+                      setSelection((prev) => prev.filter((it) => it.id !== sh.id));
+                      retroSfx.delete();
                       return;
                     }
                     if (tool !== 'select') return;
                     e.stopPropagation();
-                    setSelectedRef({ type: 'shape', id: sh.id });
+
                     const pt = clientToSvg(e);
-                    dragActionRef.current = {
-                      mode: 'move-shape',
-                      id: sh.id,
-                      startX: pt.x,
-                      startY: pt.y,
-                      origX: sh.x,
-                      origY: sh.y,
-                    };
+                    let nextSel: SelectionItem[];
+                    if (e.shiftKey) {
+                      nextSel = sel
+                        ? selection.filter((it) => !(it.type === 'shape' && it.id === sh.id))
+                        : [...selection, { type: 'shape', id: sh.id }];
+                    } else if (sel && selection.length > 1) {
+                      nextSel = selection;
+                    } else {
+                      nextSel = [{ type: 'shape', id: sh.id }];
+                    }
+                    setSelection(nextSel);
+                    if (nextSel.length > 0) startMultiMove(nextSel, pt);
                   };
 
                   return (
@@ -1313,14 +1855,13 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                       onMouseDown={onShapeDown}
                       style={{
                         pointerEvents: ignoreFillEvents ? 'none' : 'all',
-                        cursor:
-                          ignoreFillEvents
-                            ? 'default'
-                            : tool === 'delete'
-                              ? 'pointer'
-                              : tool === 'select'
-                                ? 'move'
-                                : 'crosshair',
+                        cursor: ignoreFillEvents
+                          ? 'default'
+                          : tool === 'delete'
+                            ? 'pointer'
+                            : tool === 'select'
+                              ? 'move'
+                              : 'crosshair',
                       }}
                     >
                       {sh.kind === 'circle' ? (
@@ -1330,8 +1871,8 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                           rx={sh.w / 2}
                           ry={sh.h / 2}
                           fill={meta.fill}
-                          stroke={isSel ? '#ffffff' : meta.stroke}
-                          strokeWidth={isSel ? 3 : 2.5}
+                          stroke={sel ? '#ffffff' : meta.stroke}
+                          strokeWidth={sel ? 3 : 2.5}
                           strokeDasharray={sh.dashed ? '8 5' : undefined}
                         />
                       ) : (
@@ -1342,8 +1883,8 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                           height={sh.h}
                           rx={sh.kind === 'rounded' ? 14 : 2}
                           fill={meta.fill}
-                          stroke={isSel ? '#ffffff' : meta.stroke}
-                          strokeWidth={isSel ? 3 : 2.5}
+                          stroke={sel ? '#ffffff' : meta.stroke}
+                          strokeWidth={sel ? 3 : 2.5}
                           strokeDasharray={sh.dashed ? '8 5' : undefined}
                         />
                       )}
@@ -1374,7 +1915,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                         </text>
                       )}
 
-                      {isSel && tool === 'select' && (
+                      {sel && selection.length === 1 && tool === 'select' && (
                         <rect
                           x={sh.x + sh.w - 8}
                           y={sh.y + sh.h - 8}
@@ -1386,6 +1927,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                           style={{ cursor: 'nwse-resize', pointerEvents: 'all' }}
                           onMouseDown={(e) => {
                             e.stopPropagation();
+                            pushUndoSnapshot(active);
                             const pt = clientToSvg(e);
                             dragActionRef.current = {
                               mode: 'resize-shape',
@@ -1402,9 +1944,9 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                   );
                 })}
 
-                {/* 2. Arrows (with draggable start & end handles when selected!) */}
+                {/* 2. Arrows */}
                 {active.arrows.map((ar) => {
-                  const isSel = selectedRef?.type === 'arrow' && selectedRef.id === ar.id;
+                  const sel = isSelected('arrow', ar.id);
                   const midX = (ar.x1 + ar.x2) / 2;
                   const midY = (ar.y1 + ar.y2) / 2;
                   return (
@@ -1413,22 +1955,32 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                       onMouseDown={(e) => {
                         if (tool === 'delete') {
                           e.stopPropagation();
-                          deleteSelected('arrow', ar.id);
+                          commitActive(
+                            (bp) => ({ ...bp, arrows: bp.arrows.filter((a) => a.id !== ar.id) }),
+                            true
+                          );
+                          setSelection((prev) => prev.filter((it) => it.id !== ar.id));
+                          retroSfx.delete();
                           return;
                         }
                         if (tool !== 'select') return;
                         e.stopPropagation();
-                        setSelectedRef({ type: 'arrow', id: ar.id });
+                        const pt = clientToSvg(e);
+                        const nextSel: SelectionItem[] = e.shiftKey
+                          ? [...selection, { type: 'arrow', id: ar.id }]
+                          : [{ type: 'arrow', id: ar.id }];
+                        setSelection(nextSel);
+                        startMultiMove(nextSel, pt);
                       }}
-                      style={{ cursor: tool === 'select' ? 'pointer' : undefined }}
+                      style={{ cursor: tool === 'select' ? 'move' : undefined }}
                     >
                       <line
                         x1={ar.x1}
                         y1={ar.y1}
                         x2={ar.x2}
                         y2={ar.y2}
-                        stroke={isSel ? '#ffffff' : ar.color}
-                        strokeWidth={isSel ? 4.5 : 3.5}
+                        stroke={sel ? '#ffffff' : ar.color}
+                        strokeWidth={sel ? 4.5 : 3.5}
                         markerEnd={ar.withArrowHead ? 'url(#bp-arrow-head)' : undefined}
                       />
                       {ar.label && (
@@ -1454,7 +2006,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                           </text>
                         </g>
                       )}
-                      {isSel && tool === 'select' && (
+                      {sel && selection.length === 1 && tool === 'select' && (
                         <>
                           <circle
                             cx={ar.x1}
@@ -1466,6 +2018,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                             style={{ cursor: 'move' }}
                             onMouseDown={(e) => {
                               e.stopPropagation();
+                              pushUndoSnapshot(active);
                               const pt = clientToSvg(e);
                               dragActionRef.current = {
                                 mode: 'move-arrow-start',
@@ -1487,6 +2040,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                             style={{ cursor: 'move' }}
                             onMouseDown={(e) => {
                               e.stopPropagation();
+                              pushUndoSnapshot(active);
                               const pt = clientToSvg(e);
                               dragActionRef.current = {
                                 mode: 'move-arrow-end',
@@ -1506,7 +2060,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
 
                 {/* 3. Callouts */}
                 {active.callouts.map((co) => {
-                  const isSel = selectedRef?.type === 'callout' && selectedRef.id === co.id;
+                  const sel = isSelected('callout', co.id);
                   const boxW = Math.max(115, co.text.length * 7.8 + 20);
                   const boxH = co.sublabel ? 36 : 24;
                   return (
@@ -1516,13 +2070,13 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                         y1={co.anchorY}
                         x2={co.labelX}
                         y2={co.labelY}
-                        stroke={isSel ? '#ffffff' : co.color}
+                        stroke={sel ? '#ffffff' : co.color}
                         strokeWidth={2}
                       />
                       <circle
                         cx={co.anchorX}
                         cy={co.anchorY}
-                        r={isSel ? 7 : 5}
+                        r={sel ? 7 : 5}
                         fill={co.color}
                         stroke="#070811"
                         strokeWidth={2}
@@ -1530,12 +2084,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                         onMouseDown={(e) => {
                           if (tool === 'delete') {
                             e.stopPropagation();
-                            deleteSelected('callout', co.id);
+                            commitActive(
+                              (bp) => ({ ...bp, callouts: bp.callouts.filter((c) => c.id !== co.id) }),
+                              true
+                            );
+                            retroSfx.delete();
                             return;
                           }
                           if (tool !== 'select') return;
                           e.stopPropagation();
-                          setSelectedRef({ type: 'callout', id: co.id });
+                          pushUndoSnapshot(active);
+                          setSelection([{ type: 'callout', id: co.id }]);
                           const pt = clientToSvg(e);
                           dragActionRef.current = {
                             mode: 'move-callout-anchor',
@@ -1552,12 +2111,17 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                         onMouseDown={(e) => {
                           if (tool === 'delete') {
                             e.stopPropagation();
-                            deleteSelected('callout', co.id);
+                            commitActive(
+                              (bp) => ({ ...bp, callouts: bp.callouts.filter((c) => c.id !== co.id) }),
+                              true
+                            );
+                            retroSfx.delete();
                             return;
                           }
                           if (tool !== 'select') return;
                           e.stopPropagation();
-                          setSelectedRef({ type: 'callout', id: co.id });
+                          pushUndoSnapshot(active);
+                          setSelection([{ type: 'callout', id: co.id }]);
                           const pt = clientToSvg(e);
                           dragActionRef.current = {
                             mode: 'move-callout-label',
@@ -1575,7 +2139,7 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                           width={boxW}
                           height={boxH}
                           fill="#11152b"
-                          stroke={isSel ? '#ffffff' : co.color}
+                          stroke={sel ? '#ffffff' : co.color}
                           strokeWidth={2}
                         />
                         <text
@@ -1605,6 +2169,21 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
                     </g>
                   );
                 })}
+
+                {/* Marquee Multi-Selection Rectangle */}
+                {marquee && (
+                  <rect
+                    x={Math.min(marquee.x1, marquee.x2)}
+                    y={Math.min(marquee.y1, marquee.y2)}
+                    width={Math.abs(marquee.x2 - marquee.x1)}
+                    height={Math.abs(marquee.y2 - marquee.y1)}
+                    fill="rgba(0, 245, 212, 0.14)"
+                    stroke="#00f5d4"
+                    strokeWidth={1.5}
+                    strokeDasharray="4 3"
+                    style={{ pointerEvents: 'none' }}
+                  />
+                )}
 
                 {/* Live Drawing Preview */}
                 {drawPreview && (
@@ -1660,22 +2239,21 @@ export const BlueprintArchitectView: React.FC<BlueprintArchitectViewProps> = ({
               color: '#cbd5e1',
               display: 'flex',
               justifyContent: 'space-between',
+              gap: 10,
             }}
           >
             <span>
               {tool === 'select' &&
-                '✋ MOVER: clic y arrastra cualquier casa, plaza, flecha o etiqueta • Estira el cuadro amarillo para cambiar tamaño.'}
+                '🖱 SELECCIONAR: clic o arrastra cuadro para elegir 1 o varias figuras • Arrastra para mover • Ctrl+Z deshacer • Supr eliminar.'}
               {(tool === 'rect' || tool === 'rounded' || tool === 'circle') &&
-                '✏️ DIBUJAR: haz clic (o arrastra) en cualquier parte del plano — incluso dentro del perímetro.'}
-              {tool === 'arrow' &&
-                '➔ FLECHA: clic en origen y arrastra al destino (después puedes mover sus puntas).'}
-              {tool === 'callout' &&
-                '🏷 ETIQUETA: clic donde apunta la línea y arrastra hacia donde quieres el cartel.'}
-              {tool === 'delete' &&
-                '🗑 BORRAR: haz clic encima de cualquier figura, flecha o etiqueta para eliminarla.'}
+                '✏️ DIBUJAR: clic o arrastra en cualquier lugar del plano.'}
+              {tool === 'arrow' && '➔ FLECHA: clic en inicio y arrastra hacia el destino.'}
+              {tool === 'callout' && '🏷 ETIQUETA: clic en el punto y arrastra hacia el cartel.'}
+              {tool === 'delete' && '🧹 BORRADOR: clic encima de cualquier elemento para borrarlo.'}
             </span>
             <span style={{ fontFamily: 'var(--font-retro)', fontSize: 10, color: '#00f5d4' }}>
-              {active.width}×{active.height} • {active.shapes.length} SECCIONES
+              {cursorCoords ? `X:${cursorCoords.x} Y:${cursorCoords.y} • ` : ''}
+              {active.width}×{active.height} • {active.shapes.length} SECC.
             </span>
           </div>
         </div>
